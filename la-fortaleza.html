@@ -9870,7 +9870,7 @@ function vReadWorkbook(file){
    el historial y filtrar por la fecha real de cada fila es la única forma
    correcta, y para el volumen de datos de este club (documentado en
    ventas-integracion-atc.md) no representa un problema de performance. */
-async function vFetchIngestaRango(tipo){
+async function vFetchIngestaExcel(tipo){
   const { data, error } = await sb.from("lf_ventas_ingestas")
     .select("header,rows,recibido_at,nombre_archivo")
     .eq("tipo", tipo).eq("estado", "ok")
@@ -10018,6 +10018,88 @@ async function vFetchIngestaRango(tipo){
   // recibido_at) y se recorrió en ese mismo orden, así que rowsOut ya queda
   // con las filas "más viejas primero", igual que siempre devolvió esta función.
   return {header: headerCanon, rows: rowsOut};
+}
+
+/* ---- Corte al feed JSON diario de ATC (01/12/2026, acordado con Pancho tras conciliar noviembre) ----
+   Hasta el corte, los 4 reportes salen de los Excel guardados en lf_ventas_ingestas (como siempre).
+   Desde el corte salen del feed JSON que ATC manda cada día (tablas lf_atc_*), que la RPC
+   lf_atc_como_excel devuelve con EXACTAMENTE el mismo formato de columnas que el Excel, así que
+   ningún cálculo del sitio cambia. Se verificó fila por fila contra noviembre 2026: caja 3.156/3.156
+   y compras-ventas 4.539/4.540 filas idénticas en importes, métodos, conceptos y fechas (la única
+   fila de diferencia es un "Turno" de $0 del 19/11 que ATC no informa).
+   Reglas:
+   · Movimientos de caja / Compras-Ventas: corte al inicio de la jornada del corte (05:00). Antes →
+     Excel; después → feed. Si a una fecha calendario posterior al corte le falta el envío del feed y
+     hay un Excel subido que la cubre, ese día sale del Excel (nunca se mezclan las dos fuentes en
+     una misma fecha) y se avisa.
+   · Reservas: por fecha del turno. Cancelaciones: por fecha de cancelación.
+   · Cargos anulados (lista "anulaciones" del feed) y teléfonos/emails de jugadores no se traen. */
+const LF_ATC_FEED_DESDE = "2026-12-01";
+const vFeedCache = {};
+const vFeedEstado = { dias:null, faltan:[], error:null, avisado:false };
+function vFeedTraer(tipo){
+  const c = vFeedCache[tipo];
+  if(c && Date.now()-c.t < 60000) return c.p;
+  const p = sb.rpc("lf_atc_como_excel", { p_tipo:tipo, p_desde:LF_ATC_FEED_DESDE }).then(({data, error})=>{
+    if(error) throw new Error(error.message);
+    return data;
+  });
+  vFeedCache[tipo] = { t:Date.now(), p };
+  p.catch(()=>{ delete vFeedCache[tipo]; });
+  return p;
+}
+function vFeedAvisar(){
+  if(vFeedEstado.avisado) return;
+  if(vFeedEstado.error){
+    vFeedEstado.avisado = true;
+    showToast("No se pudo leer el feed diario de ATC ("+vFeedEstado.error+"). Desde el "+isoToDMY(LF_ATC_FEED_DESDE)+" sólo se ven los Excel subidos a mano.", "warn");
+  } else if(vFeedEstado.faltan.length){
+    vFeedEstado.avisado = true;
+    showToast("Feed de ATC: falta el envío de "+vFeedEstado.faltan.map(isoToDMY).join(", ")+". Esos días no tienen datos (o salen del Excel, si lo subiste).", "warn");
+  }
+}
+async function vFetchIngestaRango(tipo){
+  const [xl, feed] = await Promise.all([
+    vFetchIngestaExcel(tipo),
+    vFeedTraer(tipo).catch(e=>{ vFeedEstado.error = e.message || String(e); return null; })
+  ]);
+  if(!feed){ vFeedAvisar(); return xl; }
+  const corte = LF_ATC_FEED_DESDE;
+  const dias = new Set(feed.dias || []);
+  // Días calendario desde el corte hasta ayer que todavía no llegaron por el feed
+  const faltan = [];
+  for(let d = vFromISO(corte), hoy = vFromISO(todayISO()); d < hoy; d.setDate(d.getDate()+1)){
+    const iso = vToISODate(d); if(!dias.has(iso)) faltan.push(iso);
+  }
+  vFeedEstado.dias = dias; vFeedEstado.faltan = faltan; vFeedEstado.error = null;
+  vFeedAvisar();
+  const header = feed.header || [];
+  let rows = (feed.rows || []).slice();
+  if(xl && xl.rows && xl.rows.length){
+    // Columnas del Excel → columnas del feed, por nombre (mismo encabezado, pero por las dudas)
+    const xh = xl.header || [];
+    const map = header.map(c => vFindColIndex(xh, [c]));
+    const iso = v => { const f = vParseFlexDate(v); return f ? vToISODate(f) : null; };
+    let keep;
+    if(tipo==="movimientos_caja" || tipo==="compras_ventas"){
+      const iF = vFindColIndex(xh, ["Fecha de movimiento"]), iH = vFindColIndex(xh, ["Hora de movimiento"]);
+      keep = r => {
+        const d = iso(r[iF]); if(!d) return false;
+        if(d < corte) return true;
+        if(d === corte && vParseHoraHour(r[iH]) < 5) return true; // madrugada: jornada anterior al corte
+        return !dias.has(d); // día sin envío del feed: se usa el Excel, si lo hay
+      };
+    } else if(tipo==="factor_ocupacion"){
+      const iF = vFindColIndex(xh, ["Fecha"]);
+      keep = r => { const d = iso(r[iF]); return !!d && d < corte; };
+    } else if(tipo==="reporte_cancelaciones"){
+      const iF = vFindColIndex(xh, ["Fecha_cancelacion"]);
+      keep = r => { const d = iso(r[iF]); return !!d && d < corte; };
+    } else keep = () => true;
+    xl.rows.forEach(r => { if(keep(r)) rows.push(map.map(ci => ci===-1 ? null : r[ci])); });
+  }
+  if(!rows.length) return null;
+  return { header, rows };
 }
 
 /* ---- Dropzones "arrastrar y soltar" para los 2 reportes de ATC (reutiliza el
