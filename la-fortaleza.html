@@ -10755,9 +10755,12 @@ function svgDonutAB(facturado, efectivo, size, thickness){
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${out}</svg>`;
 }
 // ATC exporta los cobros por QR con el método "Cheque" (es el que tiene disponible): se muestran como QR.
-// Posnet (03/11/2026): ATC lo registra como "Crédito"; se muestra como Posnet y es Venta B, igual que el efectivo.
-function vMetodoLabel(m){ const t = String(m||"").trim(); return /^cheque$/i.test(t) ? "QR" : /^cr[eé]dito$/i.test(t) ? "Posnet" : m; }
-function vEsVentaB(m){ return /^(efectivo|cr[eé]dito|posnet)$/i.test(String(m||"").trim()); }
+// Posnet (Pancho, 01/12/2026): el cobro con DÉBITO ("Débito" / "Tarjeta de débito" en ATC) es el Posnet y es
+// Venta B, igual que el efectivo. La TARJETA DE CRÉDITO ("Crédito" / "Tarjeta de crédito") es Venta A.
+// (Reemplaza la regla del 03/11/2026, cuando ATC registraba el Posnet como "Crédito".)
+const V_RE_DEBITO = /^(tarjeta de )?d[eé]bito$|^posnet$/i, V_RE_CREDITO = /^(tarjeta de )?cr[eé]dito$/i;
+function vMetodoLabel(m){ const t = String(m||"").trim(); return /^cheque$/i.test(t) ? "QR" : V_RE_DEBITO.test(t) ? "Posnet (débito)" : V_RE_CREDITO.test(t) ? "Tarjeta de crédito" : m; }
+function vEsVentaB(m){ const t = String(m||"").trim(); return /^efectivo$/i.test(t) || V_RE_DEBITO.test(t); }
 
 function renderVentasAB(facturado, efectivo, porMetodo, targetId){
   const el = document.getElementById(targetId || "ventasAB");
@@ -26745,21 +26748,34 @@ async function lfQuitarProveedorIns(id){
 // · "Cheque" en ATC = cobro con QR y "Transferencia" = transferencia: ambos se acreditan en Bco. Galicia,
 //   que es también el método con que se paga desde esa cuenta.
 // · Mercado Pago: mismo nombre para cobros y pagos.
-// · Débito = "Posnet": cobra con débito y también se paga con él.
+// · Cobros con débito en ATC ("Debito" / "Débito" / "Tarjeta de débito") = cuenta "Posnet"; los cobros con
+//   tarjeta de crédito entran por la misma terminal (cuenta "Posnet"), pero son Venta A.
+// · OJO (Pancho, 25/11/2026): en las ÓRDENES DE PAGO "Tarjeta de débito" es la tarjeta de débito de la
+//   cuenta bancaria del club → Bco. Galicia. No tiene nada que ver con el Posnet: por eso los pagos usan su
+//   propia tabla (AR_FF_CUENTAS_PAGOS).
 // · Efectivo: lo cobrado en caja (ATC) pasa a Caja Mayor con los retiros, y desde ahí se paga ("Efectivo - Caja Mayor").
 window.AR_FF_CUENTAS = window.AR_FF_CUENTAS || {
   "Cheque":"Bco. Galicia", "Transferencia":"Bco. Galicia", "Bco. Galicia":"Bco. Galicia",
   "Mercado Pago":"Mercado Pago",
   "Tarjeta de débito":"Posnet", "Tarjeta de debito":"Posnet", "Débito":"Posnet", "Debito":"Posnet", "Posnet":"Posnet",
+  "Tarjeta de crédito":"Posnet", "Tarjeta de credito":"Posnet", "Crédito":"Posnet", "Credito":"Posnet",
   "Efectivo":"Efectivo", "Efectivo - Caja Mayor":"Efectivo"
 };
+// métodos de las órdenes de pago → cuenta (lo que no está acá usa AR_FF_CUENTAS)
+window.AR_FF_CUENTAS_PAGOS = window.AR_FF_CUENTAS_PAGOS || {
+  "Tarjeta de débito":"Bco. Galicia", "Tarjeta de debito":"Bco. Galicia", "Bco. Galicia":"Bco. Galicia",
+  "Mercado Pago":"Mercado Pago", "Efectivo - Caja Mayor":"Efectivo", "Posnet":"Posnet"
+};
+// búsqueda sin distinguir mayúsculas ("Tarjeta de Débito" en ATC = "Tarjeta de débito")
+function arFFBuscar(map, k){ if(map[k]) return map[k]; const kl = k.toLowerCase(); const hit = Object.keys(map).find(x=>x.toLowerCase()===kl); return hit ? map[hit] : null; }
 // cómo se muestra cada método de origen debajo de la cuenta
 window.AR_FF_ALIAS = window.AR_FF_ALIAS || { "Cheque":"QR (“Cheque” en ATC)" };
 const AR_REG = "Regularizador de mov. por error";
 (function(){
   if(typeof arState==="undefined") return;
   const CHEV = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`;
-  const cuenta = m=>{ const k = String(m||"Sin especificar").trim(); return AR_FF_CUENTAS[k] || k; };
+  const cuenta = m=>{ const k = String(m||"Sin especificar").trim(); return arFFBuscar(AR_FF_CUENTAS, k) || k; };
+  const cuentaPago = m=>{ const k = String(m||"Sin método").trim(); return arFFBuscar(window.AR_FF_CUENTAS_PAGOS||{}, k) || arFFBuscar(AR_FF_CUENTAS, k) || k; };
   window.arFFCuenta = cuenta;
   const sg = v=> (v>0.5 ? "+" : "") + arMoney(v);
   const cls = v=> v<-0.5 ? "neg" : v>0.5 ? "pos" : "";
@@ -26815,7 +26831,7 @@ const AR_REG = "Regularizador de mov. por error";
     const V = c.v, G = c.g, P = pagosRango(c.desde, c.hasta);
     const cu = new Map(), row = k=>{ if(!cu.has(k)) cu.set(k, { k, cobros:0, otros:0, reg:0, pagos:0, orig:new Set() }); return cu.get(k); };
     Object.entries(V.ff||{}).forEach(([m,x])=>{ const r = row(cuenta(m)); r.cobros += x.cobros; r.otros += x.otros; r.reg += x.regE + x.regS; r.orig.add("ATC: "+((window.AR_FF_ALIAS||{})[m]||m)); });
-    Object.entries(P.porMet).forEach(([m,v])=>{ const r = row(cuenta(m)); r.pagos -= v; r.orig.add("Pagos: "+m); });
+    Object.entries(P.porMet).forEach(([m,v])=>{ const r = row(cuentaPago(m)); r.pagos -= v; r.orig.add("Pagos: "+m); });
     const rows = [...cu.values()].map(r=>Object.assign(r, { neto:r.cobros+r.otros+r.reg+r.pagos })).sort((a,b)=>(b.cobros-b.pagos)-(a.cobros-a.pagos));
     const T = rows.reduce((a,r)=>{ a.cobros+=r.cobros; a.otros+=r.otros; a.reg+=r.reg; a.pagos+=r.pagos; a.neto+=r.neto; return a; }, { cobros:0, otros:0, reg:0, pagos:0, neto:0 });
     const td = v=> Math.abs(v)<0.5 ? `<td class="z">—</td>` : `<td class="${cls(v)}">${sg(v)}</td>`;
@@ -26865,7 +26881,7 @@ const AR_REG = "Regularizador de mov. por error";
       ${tabla}${avisos.length?`<div class="ar-warn">${avisos.join("<br>")}</div>`:""}
       <h4 class="ar-sub-h">Conciliación con el estado de resultados<span class="sub">percibido vs. prestado</span></h4>${conc}
       ${boxRegs}${boxOtros}
-      ${print?"":`<div class="ar-note">Cuentas: Bco. Galicia = cobros con QR (“Cheque” en ATC) y por transferencia + pagos con Bco. Galicia; Mercado Pago = cobros y pagos por Mercado Pago; Posnet = débito; Efectivo = lo cobrado en caja (pasa a Caja Mayor con los retiros) + pagos desde Caja Mayor. No incluye los movimientos internos de caja (apertura, cierre, retiro a caja mayor). Control contra el saldo real: para que cada cuenta cierre en $0 hace falta su saldo real al inicio y al final del período.</div>`}`;
+      ${print?"":`<div class="ar-note">Cuentas: Bco. Galicia = cobros con QR (“Cheque” en ATC) y por transferencia + pagos con Bco. Galicia; Mercado Pago = cobros y pagos por Mercado Pago; Posnet = cobros con débito (Venta B) y con tarjeta de crédito (Venta A) en ATC — las órdenes pagadas con la tarjeta de débito del banco van a Bco. Galicia; Efectivo = lo cobrado en caja (pasa a Caja Mayor con los retiros) + pagos desde Caja Mayor. No incluye los movimientos internos de caja (apertura, cierre, retiro a caja mayor). Control contra el saldo real: para que cada cuenta cierre en $0 hace falta su saldo real al inicio y al final del período.</div>`}`;
   };
 
   /* ---------- 3) Productos vendidos y cubiertos ---------- */
