@@ -6597,9 +6597,9 @@ function liqRenderCoherencia(){
   var emps = liqCoherencia.filter(function(x){ return x.tipo==="empleado_sin_rubros"; }).map(function(x){ return x.nombre; });
   if(!provs.length && !emps.length){ el.innerHTML = ""; return; }
   el.innerHTML = '<div style="font-size:12.5px;color:#8A5A00;background:#FFF6E0;border:1px solid #F4DFA6;border-radius:10px;padding:10px 14px;margin:0 0 14px 0;font-weight:600;line-height:1.5">'
-    + (provs.length ? 'Proveedores en ' + liqEscapeHtml(liqCat.concepto) + ' › ' + liqEscapeHtml(liqCat.sueldos) + '/' + liqEscapeHtml(liqCat.adelantos) + ' que <b>no son empleados</b> (no entran en la liquidación y sus adelantos no se descuentan): <b>' + provs.map(liqEscapeHtml).join(", ") + '</b>.' : '')
+    + (provs.length ? 'Proveedores con el rubro ' + liqEscapeHtml(liqCat.adelantos) + ' (' + liqEscapeHtml(liqCat.concepto) + ') que <b>no están vinculados a ningún empleado activo</b> (sus adelantos no se descuentan de ninguna liquidación): <b>' + provs.map(liqEscapeHtml).join(", ") + '</b>.' : '')
     + (provs.length && emps.length ? '<br>' : '')
-    + (emps.length ? 'Empleados sin proveedor vinculado en Sueldos y Adelantos: <b>' + emps.map(liqEscapeHtml).join(", ") + '</b>.' : '')
+    + (emps.length ? 'Empleados sin proveedor con el rubro ' + liqEscapeHtml(liqCat.adelantos) + ' (sus adelantos no se descuentan): <b>' + emps.map(liqEscapeHtml).join(", ") + '</b>.' : '')
     + '</div>';
 }        // [{mes:"yyyy-mm-01", liquidado, liquidado_en}]
 var liqAdelantosDetalle = {}; // nombre -> [{monto, fecha, arrastrado, mesOrigen}]
