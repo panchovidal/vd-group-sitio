@@ -3784,6 +3784,7 @@
         <div class="pagos-topbar">
           <div class="pagos-tab active" data-vpane="resumen" onclick="goVentasPane('resumen')">Facturación</div>
           <div class="pagos-tab" data-vpane="analisis" onclick="goVentasPane('analisis')">Análisis de resultados</div>
+          <div class="pagos-tab" data-vpane="mercadopago" onclick="goVentasPane('mercadopago')">Mercado Pago</div>
         </div>
         <div class="pagos-body">
           <section class="pagos-pane active" id="vpaneResumen">
@@ -3894,6 +3895,22 @@
                   <div class="ar-card" id="arCard_prod"><h3>Productos vendidos y cubiertos <span class="sub">cubiertos · Cafetería y bebidas · Servicio de cocina</span></h3><div id="arProd"></div></div>
                   <div class="ar-none hidden" id="arNoneMsg">Elegí al menos un reporte en “Mostrar”.</div>
                 </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- VENTAS › MERCADO PAGO (02/12/2026) -->
+          <section class="pagos-pane" id="vpaneMercadopago">
+            <div class="screen-header">
+              <div style="flex:1;">
+                <h1 style="font-size:20px;margin:0;font-weight:800;">Mercado Pago</h1>
+                <div class="sub" style="font-size:12.5px;color:var(--text-2);">Saldo, comisiones, impuestos y rendimientos de la cuenta del club · conciliación con ATC y con las órdenes de pago</div>
+              </div>
+            </div>
+            <div class="screen-scroll">
+              <div class="mp-wrap">
+                <div class="mp-bar ar-bar" id="mpBar"></div>
+                <div id="mpBody"><div class="mp-load">Leyendo los reportes de Mercado Pago…</div></div>
               </div>
             </div>
           </section>
@@ -7159,7 +7176,7 @@ function tieneSeccionFortaleza(mod){
    La base aplica la misma regla en los datos sensibles (has_subseccion): Socios, Dividendos
    (Análisis de resultados) y Liquidación. */
 const SUB_TABS = {
-  ventas:   { map:{ resumen:"facturacion", analisis:"analisis" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
+  ventas:   { map:{ resumen:"facturacion", analisis:"analisis", mercadopago:"mercadopago" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
   pagos:    { map:{ lista:"lista", cuentas:"cuentas", nueva:"nueva" }, sel:"#pagosSubnav [data-pane]", attr:"pane", extra:{ nueva:["#ctaNuevaBtn"] } },
   cajaMayor:{ map:{ imputacion:"imputacion", historial:"historial" }, sel:"#cmSubnav [data-cmpane]", attr:"cmpane" },
   costeo:   { map:{ compras:"compras", insumos:"insumos", recetas:"recetas", precios:"precios" }, sel:"#costeoSubnav [data-cxtab]", attr:"cxtab" },
@@ -8072,6 +8089,7 @@ function goVentasPane(pane){
   scope.querySelectorAll(".pagos-pane").forEach(p=>p.classList.remove("active"));
   document.getElementById("vpane"+pane.charAt(0).toUpperCase()+pane.slice(1)).classList.add("active");
   if(pane==="analisis") arOnOpen();
+  if(pane==="mercadopago" && typeof mpOnOpen==="function") mpOnOpen();
 }
 function goPane(pane){
   pane = subTabPermitida("pagos", pane);
@@ -22267,7 +22285,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
    ===================================================================== */
 (function(){
   var NAV = {
-    ventas:   [["Facturación",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]']],
+    ventas:   [["Facturación",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]'],["Mercado Pago",'#ventasSubnav [data-vpane="mercadopago"]']],
     cajaMayor:[["Nuevo cierre de caja",'#cmSubnav [data-cmpane="imputacion"]'],["Historial de cierres de caja",'#cmSubnav [data-cmpane="historial"]']],
     pagos:    [["Lista de órdenes",'#pagosSubnav [data-pane="lista"]'],["Cuentas Corrientes",'#pagosSubnav [data-pane="cuentas"]']],
     costeo:   [["Carga de compras",'#costeoSubnav [data-cxtab="compras"]'],["Insumos",'#costeoSubnav [data-cxtab="insumos"]'],["Recetas",'#costeoSubnav [data-cxtab="recetas"]'],["Lista de precios",'#costeoSubnav [data-cxtab="precios"]']],
@@ -26911,17 +26929,22 @@ const AR_REG = "Regularizador de mov. por error";
     if(!AR_SITE.ventas){ el.innerHTML = `<div class="ar-empty">${arEsc(AR_SITE.ventasPendienteTxt || "Sin ventas integradas para este club.")}</div>`; return; }
     if(!arState.ventas){ el.innerHTML = `<div class="ar-empty">Sin datos de Movimientos de caja para el período.</div>`; return; }
     const V = c.v, G = c.g, P = pagosRango(c.desde, c.hasta);
-    const cu = new Map(), row = k=>{ if(!cu.has(k)) cu.set(k, { k, cobros:0, otros:0, reg:0, pagos:0, orig:new Set() }); return cu.get(k); };
+    // Mercado Pago (02/12/2026): comisiones, impuestos y rendimientos reales de la cuenta, por fecha de liberación;
+    // consumos particulares / transferencias / sin clasificar van a "Otros mov." (no son operación).
+    const MPF = typeof mpFFRango==="function" ? mpFFRango(c.desde, c.hasta) : null, hayMP = !!(MPF && (Math.abs(MPF.fin)>0.5 || Math.abs(MPF.otros)>0.5));
+    const cu = new Map(), row = k=>{ if(!cu.has(k)) cu.set(k, { k, cobros:0, otros:0, reg:0, pagos:0, fin:0, orig:new Set() }); return cu.get(k); };
     Object.entries(V.ff||{}).forEach(([m,x])=>{ const r = row(cuenta(m)); r.cobros += x.cobros; r.otros += x.otros; r.reg += x.regE + x.regS; r.orig.add("ATC: "+((window.AR_FF_ALIAS||{})[m]||m)); });
     Object.entries(P.porMet).forEach(([m,v])=>{ const r = row(cuentaPago(m)); r.pagos -= v; r.orig.add("Pagos: "+m); });
-    const rows = [...cu.values()].map(r=>Object.assign(r, { neto:r.cobros+r.otros+r.reg+r.pagos })).sort((a,b)=>(b.cobros-b.pagos)-(a.cobros-a.pagos));
-    const T = rows.reduce((a,r)=>{ a.cobros+=r.cobros; a.otros+=r.otros; a.reg+=r.reg; a.pagos+=r.pagos; a.neto+=r.neto; return a; }, { cobros:0, otros:0, reg:0, pagos:0, neto:0 });
+    if(hayMP){ const r = row("Mercado Pago"); r.fin += MPF.fin; r.otros += MPF.otros; r.orig.add("MP: comisiones, impuestos y rendimientos"); }
+    const rows = [...cu.values()].map(r=>Object.assign(r, { neto:r.cobros+r.otros+r.reg+r.pagos+r.fin })).sort((a,b)=>(b.cobros-b.pagos)-(a.cobros-a.pagos));
+    const T = rows.reduce((a,r)=>{ a.cobros+=r.cobros; a.otros+=r.otros; a.reg+=r.reg; a.pagos+=r.pagos; a.fin+=r.fin; a.neto+=r.neto; return a; }, { cobros:0, otros:0, reg:0, pagos:0, fin:0, neto:0 });
     const td = v=> Math.abs(v)<0.5 ? `<td class="z">—</td>` : `<td class="${cls(v)}">${sg(v)}</td>`;
-    const tabla = `<div class="ffr-tw"><table class="ff-t"><thead><tr><th class="l">Cuenta</th><th>Cobros de ventas<small>Movimientos de caja</small></th><th>Otros mov. de caja<small>Ingreso · Retiro · retiros de dinero</small></th><th>Regularizadores<small>neto</small></th><th>Pagos de órdenes<small>por fecha de pago</small></th><th>Neto del período</th></tr></thead><tbody>
-      ${rows.map(r=>`<tr><td class="l"><b>${arEsc(r.k)}</b><small>${arEsc([...r.orig].join(" · "))}</small></td>${td(r.cobros)}${td(r.otros)}${td(r.reg)}${td(r.pagos)}<td class="nt ${cls(r.neto)}"><b>${sg(r.neto)}</b></td></tr>`).join("")}
-      </tbody><tfoot><tr><td class="l">Total</td>${td(T.cobros)}${td(T.otros)}${td(T.reg)}${td(T.pagos)}<td class="nt ${cls(T.neto)}"><b>${sg(T.neto)}</b></td></tr></tfoot></table></div>`;
+    const tabla = `<div class="ffr-tw"><table class="ff-t"><thead><tr><th class="l">Cuenta</th><th>Cobros de ventas<small>Movimientos de caja</small></th><th>Otros mov. de caja<small>Ingreso · Retiro · retiros de dinero</small></th><th>Regularizadores<small>neto</small></th><th>Pagos de órdenes<small>por fecha de pago</small></th>${hayMP?`<th>Comisiones, impuestos y rend.<small>Mercado Pago, por fecha de liberación</small></th>`:""}<th>Neto del período</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr><td class="l"><b>${arEsc(r.k)}</b><small>${arEsc([...r.orig].join(" · "))}</small></td>${td(r.cobros)}${td(r.otros)}${td(r.reg)}${td(r.pagos)}${hayMP?td(r.fin):""}<td class="nt ${cls(r.neto)}"><b>${sg(r.neto)}</b></td></tr>`).join("")}
+      </tbody><tfoot><tr><td class="l">Total</td>${td(T.cobros)}${td(T.otros)}${td(T.reg)}${td(T.pagos)}${hayMP?td(T.fin):""}<td class="nt ${cls(T.neto)}"><b>${sg(T.neto)}</b></td></tr></tfoot></table></div>`;
     // conciliación con el estado de resultados
-    const difV = T.cobros - V.total, difG = -T.pagos - G.total, difU = (T.cobros + T.pagos) - c.util;
+    const finG = hayMP ? (MPF.com + MPF.imp) : 0, finR = hayMP ? MPF.rend : 0;
+    const difV = T.cobros - V.total, difG = -(T.pagos + finG) - G.total, difU = (T.cobros + T.pagos + T.fin) - c.util;
     const conc = `<div class="ff-conc">
         <div class="ff-cc"><div class="h">Ventas</div>
           <div class="kv"><span>Vendido en el período <small>estado de resultados (devengado)</small></span><b>${arMoney(V.total)}</b></div>
@@ -26929,11 +26952,11 @@ const AR_REG = "Regularizador de mov. por error";
           <div class="kv d ${cls(difV)}"><span>Diferencia</span><b>${sg(difV)}</b></div></div>
         <div class="ff-cc"><div class="h">Gastos</div>
           <div class="kv"><span>Gastos del período <small>estado de resultados (devengado)</small></span><b>${arMoney(G.total)}</b></div>
-          <div class="kv"><span>Pagado <small>${P.n} orden${P.n===1?"":"es"} con fecha de pago en el período</small></span><b>${arMoney(-T.pagos)}</b></div>
+          <div class="kv"><span>Pagado <small>${P.n} orden${P.n===1?"":"es"} con fecha de pago en el período${hayMP?" + comisiones e impuestos de Mercado Pago":""}</small></span><b>${arMoney(-(T.pagos + finG))}</b></div>
           <div class="kv d ${cls(-difG)}"><span>Diferencia</span><b>${sg(difG)}</b></div></div>
         <div class="ff-cc hl"><div class="h">Resultado</div>
           <div class="kv"><span>Utilidad <small>estado de resultados</small></span><b>${arMoney(c.util)}</b></div>
-          <div class="kv"><span>Cobros − pagos <small>flujo operativo</small></span><b>${arMoney(T.cobros + T.pagos)}</b></div>
+          <div class="kv"><span>Cobros − pagos <small>flujo operativo${hayMP?" (con comisiones, impuestos y rendimientos de MP)":""}</small></span><b>${arMoney(T.cobros + T.pagos + T.fin)}</b></div>
           <div class="kv d ${cls(difU)}"><span>Diferencia de conciliación con el estado de resultados</span><b>${sg(difU)}</b></div></div>
       </div>
       <div class="ff-exp"><b>Por qué no coinciden (percibido vs. prestado).</b> Ventas: el estado de resultados cuenta lo que se vendió o prestó en el período; el flujo, lo que se cobró. Difieren por señas cobradas antes del turno (o turnos de este período señados antes), consumos todavía sin cobrar o cobrados al día siguiente, y cobros cargados como un total mientras el detalle se abre en varios ítems (o al revés).${Math.abs(V.movCaja)>0.5?` Además, Compras-Ventas tiene ${arMoney(V.movCaja)} de movimientos de caja (Ingreso, Retiro) que no son venta y quedan fuera del estado de resultados.`:""} Gastos: el estado de resultados imputa por fecha de factura (con prorrateos y la mercadería al CMV a medida que se vende); el flujo, por fecha de pago — facturas pendientes de pago, pagos de facturas de otros períodos y compras de mercadería que quedan en stock. Los regularizadores y otros movimientos de caja no son operación: se ven aparte, abajo.</div>`;
@@ -26952,6 +26975,15 @@ const AR_REG = "Regularizador de mov. por error";
           ${otros.map(x=>`<tr><td class="l">${arDMY(x.fm||x.iso)}<small>${arEsc(hm(x))}</small></td><td class="l">${arEsc(x.c)}</td><td class="l">${arEsc(x.u||"—")}</td><td class="l">${arEsc(cuenta(x.m))}</td><td class="${cls(x.v)}"><b>${sg(x.v)}</b></td><td class="l nt">${arEsc(x.n||"")}</td></tr>`).join("")}
           </tbody></table></div>
           <div class="ffr-nota">El artículo “Ingreso” se da de baja: para alinear cuentas se usa sólo “${AR_REG}”, con la justificación en Notas. Los retiros de dinero de la caja que pagan algo deberían tener su orden de pago (si no, el gasto no figura en el estado de resultados).</div></div></div>` : "";
+    const mpL = hayMP ? MPF.lista.slice().sort((a,b)=>a.d.localeCompare(b.d)) : [];
+    const ML = { particular:"Consumo particular", transferencia:"Transferencia entre cuentas del club", orden:"Orden de pago", otro:"Otro", pendiente:"Sin clasificar" };
+    const boxMP = mpL.length ? `<div class="ffx${abre}">
+        <div class="ffx-h" onclick="arToggleFF(this)"><span class="chev">${CHEV}</span><span class="nm">Mercado Pago: movimientos fuera de la operación <small>consumos particulares, transferencias y sin clasificar</small></span>
+          <span class="ffx-res">${mpL.length} mov. · <b class="${cls(MPF.otros)}">${sg(MPF.otros)}</b></span></div>
+        <div class="ffx-b"><div class="ffr-tw"><table class="ffr-t"><thead><tr><th class="l">Fecha</th><th class="l">Movimiento</th><th class="l">Clasificación</th><th>Monto</th><th class="l">Nota</th></tr></thead><tbody>
+          ${mpL.map(e=>`<tr><td class="l">${arDMY(e.d)}</td><td class="l">${e.g<0?"Salida":"Entrada"}${e.pm?`<small>${arEsc(e.pm)}</small>`:""}</td><td class="l"><span class="ffr-chip ${e.estado==="pendiente"?"warn":"info"}">${arEsc(ML[e.estado]||e.estado)}</span></td><td class="${cls(e.estado==="particular"?e.neto:e.g)}"><b>${sg(e.estado==="particular"?e.neto:e.g)}</b></td><td class="l nt">${arEsc(e.marca&&e.marca.nota||"")}</td></tr>`).join("")}
+          </tbody></table></div>
+          <div class="ffr-nota">Se clasifican en Ventas › Mercado Pago. Un consumo particular no es gasto del club: ni la salida ni su impuesto entran al estado de resultados.</div></div></div>` : "";
     const avisos = [];
     if(P.sinFecha.length) avisos.push(`${P.sinFecha.length} orden${P.sinFecha.length===1?"":"es"} pagada${P.sinFecha.length===1?"":"s"} sin fecha de pago (${P.sinFecha.slice(0,4).map(o=>arEsc(o.id)).join(", ")}${P.sinFecha.length>4?"…":""}): no entran al flujo hasta tener la fecha.`);
     el.innerHTML = `<div class="ff-kpis">
@@ -26962,8 +26994,8 @@ const AR_REG = "Regularizador de mov. por error";
         <div class="hero ${T.neto<0?"neg":""}"><span>Flujo neto del período</span><b>${sg(T.neto)}</b></div></div>
       ${tabla}${avisos.length?`<div class="ar-warn">${avisos.join("<br>")}</div>`:""}
       <h4 class="ar-sub-h">Conciliación con el estado de resultados<span class="sub">percibido vs. prestado</span></h4>${conc}
-      ${boxRegs}${boxOtros}
-      ${print?"":`<div class="ar-note">Cuentas: Bco. Galicia = cobros con QR (“Cheque” en ATC) y por transferencia + pagos con Bco. Galicia; Mercado Pago = cobros y pagos por Mercado Pago; Posnet = cobros con débito en ATC (Venta B); Crédito = cobros con tarjeta de crédito (Venta A); las órdenes pagadas con la tarjeta de débito del banco van a Bco. Galicia; Efectivo = lo cobrado en caja (pasa a Caja Mayor con los retiros) + pagos desde Caja Mayor. No incluye los movimientos internos de caja (apertura, cierre, retiro a caja mayor). Control contra el saldo real: para que cada cuenta cierre en $0 hace falta su saldo real al inicio y al final del período.</div>`}`;
+      ${boxRegs}${boxOtros}${boxMP}
+      ${print?"":`<div class="ar-note">${hayMP?"Mercado Pago: además de los cobros de ATC y los pagos de órdenes, se suman las comisiones, impuestos y rendimientos reales de la cuenta (reportes de MP, por fecha de liberación); el saldo real y la plata a liberar están en Ventas › Mercado Pago. ":""}Cuentas: Bco. Galicia = cobros con QR (“Cheque” en ATC) y por transferencia + pagos con Bco. Galicia; Mercado Pago = cobros y pagos por Mercado Pago; Posnet = cobros con débito en ATC (Venta B); Crédito = cobros con tarjeta de crédito (Venta A); las órdenes pagadas con la tarjeta de débito del banco van a Bco. Galicia; Efectivo = lo cobrado en caja (pasa a Caja Mayor con los retiros) + pagos desde Caja Mayor. No incluye los movimientos internos de caja (apertura, cierre, retiro a caja mayor). Control contra el saldo real: para que cada cuenta cierre en $0 hace falta su saldo real al inicio y al final del período.</div>`}`;
   };
 
   /* ---------- 3) Productos vendidos y cubiertos ---------- */
@@ -27244,6 +27276,571 @@ const AR_REG = "Regularizador de mov. por error";
   };
 })();
 </script>
+<style>
+  /* ===== Mercado Pago (02/12/2026) ===== */
+  .mp-wrap{max-width:1320px;margin:0 auto;padding:4px 2px 40px;}
+  .mp-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;}
+  .mp-bar .mp-pres{display:flex;gap:4px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:4px;}
+  .mp-bar .mp-pres button{border:0;background:transparent;border-radius:9px;padding:7px 12px;font:inherit;font-size:12.5px;font-weight:700;color:var(--text-2);cursor:pointer;}
+  .mp-bar .mp-pres button.on{background:var(--navy);color:#fff;}
+  .mp-bar input[type=month]{border:1px solid var(--border);border-radius:10px;padding:7px 10px;font:inherit;font-size:12.5px;color:var(--navy);background:#fff;}
+  .mp-bar .mp-sync{margin-left:auto;font-size:11.5px;color:var(--text-3);text-align:right;line-height:1.4;}
+  .mp-bar .mp-sync b{color:var(--text-2);}
+  .mp-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px;}
+  .mp-kpi{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 14px;min-width:0;}
+  .mp-kpi .k{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .mp-kpi .k i{width:8px;height:8px;border-radius:3px;display:inline-block;}
+  .mp-kpi .v{font-size:21px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mp-kpi .s{font-size:11px;color:var(--text-3);font-weight:600;margin-top:2px;line-height:1.4;}
+  .mp-kpi.hero{background:linear-gradient(135deg,#009EE3 0%,#0A6FB5 100%);border-color:transparent;}
+  .mp-kpi.hero .k,.mp-kpi.hero .s{color:rgba(255,255,255,.82);} .mp-kpi.hero .v{color:#fff;}
+  .mp-kpi.warn{border-color:#F5DDB0;background:#FFF8EC;} .mp-kpi.warn .v{color:#8A4B00;}
+  .mp-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;}
+  @media(max-width:1060px){ .mp-grid{grid-template-columns:minmax(0,1fr);} }
+  .mp-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius-lg);padding:18px 20px;min-width:0;margin-bottom:16px;}
+  .mp-grid .mp-card{margin-bottom:0;}
+  .mp-card > h3{font-size:14px;font-weight:800;margin:0 0 12px;color:var(--text-1);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+  .mp-card > h3 .sub{font-size:12px;font-weight:700;color:var(--text-3);}
+  .mp-card > h3 .cnt{margin-left:auto;font-size:11px;font-weight:800;border-radius:20px;padding:3px 9px;background:#FFF1DA;color:#B5760A;}
+  .mp-card > h3 .cnt.ok{background:#E4F6EA;color:#137B44;}
+  .mp-lines .ln{display:grid;grid-template-columns:minmax(0,1fr) 70px 120px;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px dashed #E6E9F1;font-size:12.5px;}
+  .mp-lines .ln .n small{display:block;font-size:10.5px;color:var(--text-3);font-weight:600;}
+  .mp-lines .ln .p{text-align:right;color:var(--text-3);font-size:11.5px;font-variant-numeric:tabular-nums;}
+  .mp-lines .ln .m{text-align:right;font-weight:700;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .mp-lines .ln.g{border-bottom:1px solid var(--border);padding-top:12px;font-weight:800;}
+  .mp-lines .ln.g .n{color:var(--navy);text-transform:uppercase;font-size:11px;letter-spacing:.05em;}
+  .mp-lines .ln.s .n{padding-left:14px;color:var(--text-2);}
+  .mp-lines .ln.t{border-bottom:none;border-top:2px solid var(--border);margin-top:4px;font-weight:800;}
+  .mp-lines .ln.t .m{font-size:14px;}
+  .mp-lines .neg{color:#B42318 !important;} .mp-lines .pos{color:#137B44 !important;}
+  .mp-led .ln{grid-template-columns:minmax(0,1fr) 130px;}
+  .mp-led .ln.chk .m{font-size:11.5px;}
+  .mp-bars{display:flex;align-items:flex-end;gap:3px;height:120px;padding:6px 0 0;border-bottom:1px solid var(--border);}
+  .mp-bars .b{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;gap:1px;min-width:0;position:relative;cursor:default;}
+  .mp-bars .b i{display:block;border-radius:3px 3px 0 0;background:#009EE3;min-height:1px;}
+  .mp-bars .b i.r{background:#F28B82;border-radius:0;}
+  .mp-bars .b:hover i{filter:brightness(.92);}
+  .mp-bars .b .tt{display:none;position:absolute;bottom:100%;left:50%;transform:translateX(-50%);background:var(--navy);color:#fff;font-size:11px;border-radius:8px;padding:6px 8px;white-space:nowrap;z-index:5;margin-bottom:4px;line-height:1.45;}
+  .mp-bars .b:hover .tt{display:block;}
+  .mp-bx{display:flex;justify-content:space-between;font-size:10.5px;color:var(--text-3);margin-top:4px;}
+  .mp-leg{display:flex;gap:14px;font-size:11px;color:var(--text-2);margin-top:8px;flex-wrap:wrap;}
+  .mp-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:-1px;}
+  .mp-tw{overflow-x:auto;}
+  .mp-t{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;}
+  .mp-t th{font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-3);text-align:right;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .mp-t td{padding:8px 10px;border-bottom:1px solid #EEF0F4;text-align:right;font-variant-numeric:tabular-nums;vertical-align:middle;}
+  .mp-t th.l,.mp-t td.l{text-align:left;}
+  .mp-t td small{display:block;font-size:10.5px;color:var(--text-3);font-weight:600;}
+  .mp-t tr.bad td{background:#FFF8EC;}
+  .mp-t tfoot td{font-weight:800;border-top:2px solid var(--border);border-bottom:none;color:var(--navy);}
+  .mp-t .neg{color:#B42318;} .mp-t .pos{color:#137B44;} .mp-t .z{color:#C3C8D6;}
+  .mp-chip{display:inline-block;font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px;white-space:nowrap;}
+  .mp-chip.ok{background:#E4F6EA;color:#137B44;} .mp-chip.warn{background:#FFF1DA;color:#B5760A;} .mp-chip.info{background:#EEF3FF;color:#2B3F7A;} .mp-chip.gray{background:#F0F2F7;color:#5B6478;}
+  .mp-rev{border:1px solid #F5DDB0;background:#FFFCF6;border-radius:12px;padding:12px 14px;margin-bottom:10px;}
+  .mp-rev.done{border-color:var(--border);background:#fff;}
+  .mp-rev-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+  .mp-rev-h .mt{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;}
+  .mp-rev-h .dt{font-size:12px;color:var(--text-2);font-weight:700;}
+  .mp-rev-h .tx{font-size:11.5px;color:var(--text-3);}
+  .mp-rev-h .r{margin-left:auto;}
+  .mp-rev-f{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;}
+  .mp-rev-f select,.mp-rev-f input{border:1px solid var(--border);border-radius:9px;padding:7px 10px;font:inherit;font-size:12.5px;background:#fff;color:var(--navy);min-width:0;}
+  .mp-rev-f input{flex:1;min-width:180px;}
+  .mp-rev-f button{border:0;border-radius:9px;padding:8px 14px;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;background:var(--navy);color:#fff;}
+  .mp-rev-f button.ghost{background:transparent;color:var(--text-2);border:1px solid var(--border);}
+  .mp-rev-n{font-size:11.5px;color:var(--text-2);margin-top:6px;}
+  .mp-note{font-size:11px;color:var(--text-3);line-height:1.55;margin-top:10px;}
+  .mp-empty{font-size:12.5px;color:var(--text-3);padding:10px 2px;}
+  .mp-load{padding:50px 0;text-align:center;color:var(--text-3);font-size:13px;}
+  .mp-tip{background:#F2F9FE;border:1px solid #CBE7F8;border-radius:12px;padding:10px 14px;font-size:12px;color:#0A4F7E;line-height:1.5;margin-top:10px;}
+  .mp-tip b{color:#063B5E;}
+  .mp-sw{display:inline-flex;gap:4px;margin-left:auto;}
+  .mp-sw button{border:1px solid var(--border);background:#fff;border-radius:8px;padding:4px 9px;font:inherit;font-size:11px;font-weight:700;color:var(--text-2);cursor:pointer;}
+  .mp-sw button.on{background:var(--navy);border-color:var(--navy);color:#fff;}
+  /* línea "Otros ingresos" en el estado de resultados */
+  .ar-er-sec.fin .ar-er-total .mt{color:#137B44;}
+</style>
+<script>
+/* =====================================================================
+   MERCADO PAGO · La Fortaleza (01–02/12/2026, pedido de Pancho)
+   Datos: Edge Function mp-lf baja por la API de MP los reportes de la cuenta del club
+   (sincronización diaria con pg_cron) y los guarda sin datos personales de pagadores:
+     · lf_mp_release   = Liberaciones (libro del saldo disponible: cada cobro liberado con su comisión e
+                         impuestos desagregados, pagos salientes, rendimientos, transferencias).
+     · lf_mp_settlement = Todas las transacciones (cada cobro y devolución por fecha de operación, con su
+                         fecha de liberación) → conciliación con ATC y plata a liberar.
+     · lf_mp_marcas    = clasificación manual de salidas/entradas que no son una orden de pago
+                         (consumo particular, transferencia a otra cuenta del club, orden, otro).
+   Reglas (acordadas con Pancho):
+     · Estado de resultados (devengado): comisiones → "Gastos bancarios y comisiones"; impuestos →
+       "Impuestos" desglosado por impuesto y plataforma (Ingresos Brutos: retención por jurisdicción y
+       SIRTAC; Débitos y créditos); rendimientos → "Otros ingresos". Comisiones e impuestos de cada cobro
+       se imputan a la fecha del cobro (aprobación); los impuestos de pagos salientes, a su fecha.
+       Los rubros IIBB / IVA / Retenciones impositivas de las órdenes de pago se muestran dentro de
+       "Impuestos" (pagos directos), así todo impuesto queda junto.
+     · Consumo particular (fuera del club): ni la salida ni su impuesto a los débitos y créditos van al
+       estado de resultados; en el flujo de fondos se ve aparte.
+     · IIBB/SIRTAC/débitos y créditos se muestran como gasto hasta que el contador defina si alguno se
+       trata como crédito fiscal (pendiente, 01/12/2026).
+     · Flujo de fondos (percibido): la cuenta Mercado Pago suma comisiones, impuestos y rendimientos por
+       fecha de liberación, y los consumos particulares / transferencias en "Otros mov.". Se controla
+       contra el saldo real (disponible + a liberar).
+   ===================================================================== */
+(function(){
+  if(typeof arState==="undefined" || typeof AR_SITE==="undefined" || AR_SITE.pre!=="lf") return;
+  const TZ = 3*3600e3;
+  const loc = t => t ? new Date(Date.parse(t) - TZ).toISOString().slice(0,10) : null;
+  const locTs = t => t ? new Date(Date.parse(t) - TZ).toISOString().slice(0,16).replace("T"," ") : "";
+  const finDia = iso => Date.parse(iso+"T23:59:59.999-03:00");
+  const n2 = v => Math.round((Number(v)||0)*100)/100;
+  const JUR = { caba:"CABA", buenos_aires:"Bs. As.", cordoba:"Córdoba", santa_fe:"Santa Fe", neuquen:"Neuquén", chubut:"Chubut", mendoza:"Mendoza", tucuman:"Tucumán", entre_rios:"Entre Ríos" };
+  const jur = e => JUR[e] || String(e||"").replace(/_/g," ").replace(/\b\w/g, c=>c.toUpperCase());
+  const MARCA_LBL = { particular:"Consumo particular", transferencia:"Transferencia a otra cuenta del club", orden:"Corresponde a una orden de pago", otro:"Otro (ver nota)" };
+  const CAT_IMP = "Impuestos", CAT_BAN = "Gastos bancarios y comisiones", CAT_FIN = "Otros ingresos";
+
+  const mpState = window.mpState = { loaded:false, loading:null, err:null, rel:[], setl:[], marcas:new Map(), reportes:[], ev:null, ordenesMP:null };
+
+  /* ---------- carga ---------- */
+  async function mpCargar(force){
+    if(mpState.loading) return mpState.loading;
+    if(mpState.loaded && !force) return;
+    mpState.loading = (async ()=>{
+      try{
+        const [rel, setl, marcas, reps] = await Promise.all([
+          arSelectAll("lf_mp_release", "id,file_name,orden,fecha,source_id,record_type,description,gross,net_credit,net_debit,mp_fee,taxes,taxes_disaggregated,payment_method,approval_date,balance"),
+          arSelectAll("lf_mp_settlement", "source_id,payment_method_type,transaction_type,transaction_amount,transaction_date,fee,taxes,real_amount,money_release_date"),
+          sb.from("lf_mp_marcas").select("*"),
+          sb.from("lf_mp_reportes").select("tipo,desde,hasta,procesado_at").order("procesado_at",{ascending:false}).limit(20)
+        ]);
+        mpState.rel = rel || []; mpState.setl = setl || [];
+        mpState.marcas = new Map(((marcas && marcas.data) || []).map(m=>[m.source_id, m]));
+        mpState.reportes = (reps && reps.data) || [];
+        mpState.err = null; mpState.loaded = true; mpState.ev = null;
+      }catch(e){ mpState.err = e.message || String(e); mpState.loaded = true; mpState.ev = null; }
+    })();
+    try{ await mpState.loading; } finally { mpState.loading = null; }
+  }
+  window.mpCargar = mpCargar;
+
+  /* ---------- modelo: eventos de la cuenta ---------- */
+  function impuestos(r){
+    const o = { dc:0, sirtac:{}, iibb:{}, otros:0 }; let suma = 0;
+    String(r.taxes_disaggregated||"").replace(/amount:(-?[\d.]+),detail:([\w]+),financial_entity:([\w]+)/g, (m, a, d, e)=>{
+      a = Number(a)||0; suma += a;
+      if(/collector|payout|payer/.test(d) || e==="debitos_creditos") o.dc += a;
+      else if(/sirtac/.test(d)) o.sirtac[e] = (o.sirtac[e]||0) + a;
+      else if(d==="tax_withholding") o.iibb[e] = (o.iibb[e]||0) + a;
+      else o.otros += a;
+      return m;
+    });
+    const resto = (Number(r.taxes)||0) - suma;
+    if(Math.abs(resto) > 0.009) o.otros += resto;
+    return o;
+  }
+  function ordenesMP(){
+    return (arState.ordenes||[]).filter(o=>o.estado==="Pagado" && o.fecha_pago && /mercado/i.test(o.metodo||""))
+      .map(o=>({ o, fp:String(o.fecha_pago).slice(0,10), monto:arImporteOrden(o) })).sort((a,b)=>a.fp.localeCompare(b.fp));
+  }
+  function modelo(){
+    if(mpState.ev && mpState.evOrd===arState.ordenes) return mpState.ev;
+    mpState.evOrd = arState.ordenes;
+    const ev = [], bal = [];
+    mpState.rel.forEach(r=>{
+      const d = loc(r.fecha), g = Number(r.gross)||0, desc = r.description || r.record_type;
+      // el saldo inicial de cada reporte (00:00 del primer día) es el saldo al cierre del día anterior
+      const ini = r.record_type==="initial_available_balance";
+      bal.push({ ts:Date.parse(r.fecha) - (ini ? 1000 : 0), o:r.orden, f:r.file_name, b:Number(r.balance)||0, init:ini });
+      if(r.record_type!=="release" || /^reserve_for/.test(desc||"")) return;
+      let tipo;
+      if(desc==="asset_management") tipo = "rend";
+      else if(desc==="refund") tipo = "devol";
+      else if((desc==="payment" || desc==="payout") && g < 0) tipo = "salida";
+      else if(desc==="payment" && g > 0) tipo = (r.payment_method==="cvu" || r.payment_method==="account_money") ? "entrada" : "cobro";
+      else tipo = "otro";
+      ev.push({ id:r.id, sid:r.source_id || ("r"+r.id), tipo, d, der:(tipo==="cobro"||tipo==="devol") ? (loc(r.approval_date) || d) : d,
+        ts:r.fecha, g, neto:(Number(r.net_credit)||0)-(Number(r.net_debit)||0), fee:Number(r.mp_fee)||0, tax:impuestos(r), pm:r.payment_method });
+    });
+    bal.sort((a,b)=>a.ts-b.ts || (a.f===b.f ? a.o-b.o : 0));
+    // conciliación de salidas con órdenes de pago pagadas con Mercado Pago
+    const sal = ev.filter(e=>e.tipo==="salida").sort((a,b)=>a.d.localeCompare(b.d));
+    const usada = new Set(), ordUsada = new Map();
+    sal.forEach(e=>{ const m = mpState.marcas.get(e.sid); if(m && m.tipo==="orden" && m.orden_id){ e.orden = (arState.ordenes||[]).find(o=>String(o.id)===String(m.orden_id)) || { id:m.orden_id }; usada.add(e); ordUsada.set(String(m.orden_id), true); } });
+    const OM = ordenesMP();
+    OM.forEach(x=>{
+      if(ordUsada.has(String(x.o.id))) return;
+      const lo = arAddDays(x.fp, -3), hi = arAddDays(x.fp, 10);
+      const cand = sal.filter(e=>!usada.has(e) && !mpState.marcas.has(e.sid) && e.d>=lo && e.d<=hi);
+      const dist = e=>Math.abs(arDays(x.fp, e.d));
+      const uno = cand.filter(e=>Math.abs(-e.g - x.monto) < 0.5).sort((a,b)=>dist(a)-dist(b))[0];
+      if(uno){ uno.orden = x.o; usada.add(uno); return; }
+      const porMonto = new Map(); cand.forEach(e=>{ const k = (-e.g).toFixed(2); if(!porMonto.has(k)) porMonto.set(k, []); porMonto.get(k).push(e); });
+      for(const [k, L] of porMonto){ const a = Number(k), n = Math.round(x.monto/a);
+        if(n>=2 && Math.abs(n*a - x.monto) < 0.5 && L.length>=n){ L.sort((p,q)=>dist(p)-dist(q)).slice(0,n).forEach(e=>{ e.orden = x.o; e.multi = n; usada.add(e); }); return; } }
+      // pago partido en 2 o 3 salidas distintas del mismo día (ej. OP de $59.833 = $41.815 + $18.018)
+      const porDia = new Map(); cand.forEach(e=>{ if(!porDia.has(e.d)) porDia.set(e.d, []); porDia.get(e.d).push(e); });
+      const dias = [...porDia.keys()].sort((a,b)=>Math.abs(arDays(x.fp,a))-Math.abs(arDays(x.fp,b)));
+      for(const d of dias){ const L = porDia.get(d).slice(0, 12), m = L.length;
+        for(let i=0;i<m;i++) for(let j=i+1;j<m;j++){
+          if(Math.abs(-(L[i].g+L[j].g) - x.monto) < 0.5){ [L[i],L[j]].forEach(e=>{ e.orden = x.o; e.multi = 2; usada.add(e); }); return; }
+          for(let k=j+1;k<m;k++) if(Math.abs(-(L[i].g+L[j].g+L[k].g) - x.monto) < 0.5){ [L[i],L[j],L[k]].forEach(e=>{ e.orden = x.o; e.multi = 3; usada.add(e); }); return; }
+        } }
+    });
+    ev.forEach(e=>{
+      const m = mpState.marcas.get(e.sid);
+      if(e.tipo==="salida") e.estado = e.orden ? "orden" : (m ? m.tipo : "pendiente");
+      else if(e.tipo==="entrada" || e.tipo==="otro") e.estado = m ? m.tipo : "pendiente";
+      e.marca = m || null;
+    });
+    mpState.ev = { ev, bal, om:OM };
+    return mpState.ev;
+  }
+  window.mpModelo = modelo;
+  // saldo disponible al cierre del día ISO (según el libro de liberaciones)
+  function disponible(iso){
+    const B = modelo().bal, lim = finDia(iso); let v = null;
+    for(const x of B){ if(x.ts > lim) break; v = x.b; }
+    return v;
+  }
+  function primerDia(){ const B = modelo().bal; return B.length ? loc(new Date(B[0].ts).toISOString()) : null; }
+  // plata a liberar al cierre del día ISO (cobros ya hechos con fecha de liberación posterior, sin devolver)
+  function aLiberar(iso){
+    const lim = finDia(iso), S = mpState.setl; if(!S.length) return null;
+    const min = S.reduce((a,s)=>Math.min(a, Date.parse(s.transaction_date)||Infinity), Infinity);
+    if(lim - min < 22*86400e3) return null; // sin historia suficiente (liberación de hasta 21 días)
+    const devuelto = new Set(S.filter(s=>s.transaction_type==="REFUND" && Date.parse(s.transaction_date)<=lim).map(s=>s.source_id));
+    let v = 0;
+    S.forEach(s=>{ if(s.transaction_type!=="SETTLEMENT" || !(Number(s.transaction_amount)>0) || !s.payment_method_type || s.payment_method_type==="bank_transfer") return;
+      if(Date.parse(s.transaction_date) > lim || !s.money_release_date || Date.parse(s.money_release_date) <= lim || devuelto.has(s.source_id)) return;
+      v += Number(s.real_amount)||0; });
+    return v;
+  }
+
+  /* ---------- montos del período ---------- */
+  // Estado de resultados: subrubros de impuestos y comisiones (positivo = gasto)
+  function erRango(desde, hasta){
+    const out = { com:0, imp:new Map(), rend:0, particular:0, n:0 };
+    if(!mpState.rel.length) return out;
+    const add = (k, v)=>{ if(Math.abs(v)>0.004) out.imp.set(k, (out.imp.get(k)||0) + v); };
+    modelo().ev.forEach(e=>{
+      if(e.tipo==="rend"){ if(e.d>=desde && e.d<=hasta) out.rend += e.g; return; }
+      const f = (e.tipo==="cobro"||e.tipo==="devol") ? e.der : e.d;
+      if(f<desde || f>hasta) return;
+      if(e.estado==="particular"){ out.particular += -(e.tax.dc + e.tax.otros); return; }
+      out.n++;
+      if(e.tipo==="cobro" || e.tipo==="devol") out.com += -e.fee;
+      add("Débitos y créditos · Mercado Pago", -e.tax.dc);
+      Object.values(e.tax.sirtac).forEach(v=>add("Ingresos Brutos · Mercado Pago (SIRTAC)", -v));
+      Object.entries(e.tax.iibb).forEach(([j,v])=>add("Ingresos Brutos · Mercado Pago (retención "+jur(j)+")", -v));
+      add("Otros impuestos · Mercado Pago", -e.tax.otros);
+    });
+    return out;
+  }
+  window.mpErRango = erRango;
+  // Flujo de fondos (por fecha de liberación): comisiones, impuestos y rendimientos; otros movimientos
+  function ffRango(desde, hasta){
+    const o = { fin:0, com:0, imp:0, rend:0, part:0, transf:0, pend:0, entr:0, otros:0, ordenes:0, cobros:0, devol:0, lista:[] };
+    if(!mpState.rel.length) return o;
+    modelo().ev.forEach(e=>{
+      if(e.d<desde || e.d>hasta) return;
+      const tx = e.tax.dc + e.tax.otros + Object.values(e.tax.sirtac).reduce((a,v)=>a+v,0) + Object.values(e.tax.iibb).reduce((a,v)=>a+v,0);
+      if(e.tipo==="rend"){ o.rend += e.g; o.fin += e.g; return; }
+      if(e.tipo==="cobro"){ o.cobros += e.g; o.com += e.fee; o.imp += tx; o.fin += e.fee + tx; return; }
+      if(e.tipo==="devol"){ o.devol += e.g; o.com += e.fee; o.imp += tx; o.fin += e.fee + tx; return; }
+      if(e.tipo==="salida"){
+        if(e.estado==="orden"){ o.ordenes += e.g; o.imp += tx; o.fin += tx; return; }
+        if(e.estado==="particular"){ o.part += e.neto; o.otros += e.neto; o.lista.push(e); return; }
+        if(e.estado==="transferencia"){ o.transf += e.g; o.otros += e.g; o.imp += tx; o.fin += tx; o.lista.push(e); return; }
+        o.pend += e.g; o.otros += e.g; o.imp += tx; o.fin += tx; o.lista.push(e); return;
+      }
+      if(e.tipo==="entrada" || e.tipo==="otro"){
+        if(e.estado==="transferencia") o.transf += e.neto; else if(e.estado==="particular") o.part += e.neto; else o.entr += e.neto;
+        o.otros += e.neto; o.lista.push(e);
+      }
+    });
+    return o;
+  }
+  window.mpFFRango = ffRango;
+
+  /* ---------- integración con Análisis de resultados ---------- */
+  const _load = window.arLoadAll || arLoadAll;
+  window.arLoadAll = async function(force){ await Promise.all([_load(force), mpCargar(force)]); if(force) mpState.ev = null; };
+  const _inv = window.arInvalidar;
+  if(typeof _inv==="function") window.arInvalidar = function(){ try{ mpState.ev = null; }catch(_){} return _inv.apply(this, arguments); };
+
+  const _gastos = window.arGastosRango;
+  window.arGastosRango = function(desde, hasta){
+    const G = _gastos(desde, hasta);
+    const cat = c=>{ if(!G.cats.has(c)) G.cats.set(c, { name:c, total:0, fact:0, subs:new Map(), subsFact:new Map(), n:0 }); return G.cats.get(c); };
+    const mover = (deCat, aCat, filtro, ren)=>{
+      const D = G.cats.get(deCat); if(!D) return;
+      [...D.subs.keys(), ...(D.subsFact ? [...D.subsFact.keys()] : [])].filter((k,i,a)=>a.indexOf(k)===i).forEach(rb=>{
+        if(!filtro(rb)) return;
+        const v = D.subs.get(rb)||0, f = D.subsFact ? (D.subsFact.get(rb)||0) : 0, A = cat(aCat), nn = ren(rb);
+        if(v){ A.subs.set(nn, (A.subs.get(nn)||0) + v); A.total += v; D.total -= v; D.subs.delete(rb); }
+        if(f){ A.subsFact.set(nn, (A.subsFact.get(nn)||0) + f); A.fact += f; D.fact -= f; D.subsFact.delete(rb); }
+        A.n = Math.max(A.n, 1);
+      });
+      if(!D.subs.size && Math.abs(D.total)<0.005) G.cats.delete(deCat);
+    };
+    // impuestos de las órdenes de pago → "Impuestos" (pagos directos), gastos bancarios → "Gastos bancarios y comisiones"
+    mover("Impuestos y Servicios", CAT_IMP, rb=>/^(iibb|iva|retenciones impositivas|ingresos brutos)$/i.test(rb.trim()),
+      rb=>/iibb|ingresos brutos/i.test(rb) ? "Ingresos Brutos · pagos directos (órdenes)" : rb+" (órdenes)");
+    mover("Gastos Bancarios", CAT_BAN, ()=>true, rb=>rb+" (órdenes)");
+    // Mercado Pago
+    const M = erRango(desde, hasta);
+    if(Math.abs(M.com) > 0.004){ const B = cat(CAT_BAN); B.subs.set("Comisiones · Mercado Pago", (B.subs.get("Comisiones · Mercado Pago")||0) + M.com); B.subsFact.set("Comisiones · Mercado Pago", (B.subsFact.get("Comisiones · Mercado Pago")||0) + M.com); B.total += M.com; B.fact += M.com; B.n = Math.max(B.n,1); G.total += M.com; if(G.fact!=null) G.fact += M.com; }
+    M.imp.forEach((v,k)=>{ const I = cat(CAT_IMP); I.subs.set(k, (I.subs.get(k)||0) + v); I.subsFact.set(k, (I.subsFact.get(k)||0) + v); I.total += v; I.fact += v; I.n = Math.max(I.n,1); G.total += v; if(G.fact!=null) G.fact += v; });
+    G.mp = M;
+    return G;
+  };
+  // Otros ingresos (rendimientos) y utilidad
+  const _calc = window.arCalcular || arCalcular;
+  window.arCalcular = function(desde, hasta){
+    const c = _calc(desde, hasta);
+    const f = (d, h)=> erRango(d, h).rend;
+    c.fin = { total:f(desde, hasta) };
+    if(Math.abs(c.fin.total) > 0.004){ c.util += c.fin.total; c.div = arDividendos(c.util); }
+    (c.semanas||[]).forEach(s=>{ const r = f(s.desde, s.hasta); s.fin = r; s.util += r; });
+    (c.meses||[]).forEach(s=>{ const r = f(s.desde, s.hasta); s.fin = r; s.util += r; });
+    return c;
+  };
+  const _er = window.arRenderER || arRenderER;
+  window.arRenderER = function(el, c, expandAll){
+    _er(el, c, expandAll);
+    if(!el || !c || !c.fin || Math.abs(c.fin.total) < 0.004) return;
+    const u = el.querySelector(".ar-er-util"); if(!u) return;
+    const base = c.v.total;
+    u.insertAdjacentHTML("beforebegin", `<div class="ar-er-sec fin">
+      <div class="ar-er-total"><span class="bar" style="background:#009EE3"></span><span class="nm">${CAT_FIN}<small>ingresos financieros, no operativos</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div>
+      <div class="ar-er-item"><div class="ar-er-row"><span class="chev"></span><span class="nm">Rendimientos · Mercado Pago<small>intereses del saldo de la cuenta</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div></div></div>`);
+    const nota = el.querySelector(".ar-note");
+    if(nota) nota.insertAdjacentHTML("beforeend", ` Mercado Pago: comisiones (en Gastos bancarios y comisiones) e impuestos (Ingresos Brutos —retenciones y SIRTAC— y débitos y créditos, en Impuestos) salen de los reportes de la cuenta y se imputan a la fecha de cada cobro; aparecen cuando MP libera el cobro (hasta 21 días). Los consumos particulares marcados en Ventas › Mercado Pago no son gasto del club. Retenciones de IIBB/SIRTAC y débitos y créditos se muestran como gasto hasta definir con el contador si van como crédito fiscal.`);
+  };
+
+  /* ---------- panel Ventas › Mercado Pago ---------- */
+  const P = window.mpPanel = { desde:null, hasta:null, preset:"mes", soloDif:true };
+  const sg = v=> (v>0.5 ? "+" : "") + arMoney(v);
+  const cl = v=> v<-0.5 ? "neg" : v>0.5 ? "pos" : "";
+  function setPreset(id){
+    P.preset = id; const hoy = arToday();
+    if(id==="mes"){ P.desde = arMonthStart(hoy); P.hasta = arAddDays(hoy, -1) < P.desde ? P.desde : arAddDays(hoy, -1); }
+    else if(id==="ant"){ const ini = arMonthStart(arAddDays(arMonthStart(hoy), -1)); P.desde = ini; P.hasta = arMonthEnd(ini); }
+  }
+  window.mpPreset = function(id){ setPreset(id); mpRender(); };
+  window.mpMes = function(v){ if(!v) return; P.preset = "custom"; P.desde = v+"-01"; P.hasta = arMonthEnd(P.desde); const hoy = arToday(); if(P.hasta >= hoy) P.hasta = arAddDays(hoy, -1); mpRender(); };
+  window.mpOnOpen = async function(force){
+    const el = document.getElementById("mpBody"); if(!el) return;
+    if(!P.desde) setPreset(new Date().getDate() <= 3 ? "ant" : "mes");
+    if(!mpState.loaded || force) el.innerHTML = `<div class="mp-load">Leyendo los reportes de Mercado Pago…</div>`;
+    await Promise.all([ (typeof arLoadAll==="function" ? arLoadAll(!!force) : null), mpCargar(!!force) ].map(p=>Promise.resolve(p).catch(()=>null)));
+    if(force) mpState.ev = null;
+    mpRender();
+  };
+  async function atcMP(desde, hasta){
+    // ATC: movimientos de caja con método Mercado Pago (Excel hasta el corte, feed después)
+    const caja = await vFetchIngestaRango("movimientos_caja").catch(()=>null);
+    const out = new Map();
+    if(!caja) return null;
+    const H = caja.header, iF = vFindColIndex(H,["Fecha de movimiento"]), iM = vFindColIndex(H,["Método de pago","Metodo de pago"]),
+      iI = vFindColIndex(H,["Ingresos"]), iE = vFindColIndex(H,["Egresos"]);
+    caja.rows.forEach(r=>{
+      if(!/mercado/i.test(String(r[iM]||""))) return;
+      const f = vParseFlexDate(r[iF]); if(!f) return; const d = vToISODate(f); if(d<desde || d>hasta) return;
+      const x = out.get(d) || { cn:0, cv:0, dn:0, dv:0 };
+      const ing = Number(r[iI]), egr = Number(r[iE]);
+      if(isFinite(ing) && ing>0){ x.cn++; x.cv += ing; } else if(isFinite(egr) && egr<0){ x.dn++; x.dv += egr; }
+      out.set(d, x);
+    });
+    return out;
+  }
+  function mpMPDia(desde, hasta){
+    const out = new Map();
+    mpState.setl.forEach(s=>{
+      const d = loc(s.transaction_date); if(!d || d<desde || d>hasta) return;
+      const a = Number(s.transaction_amount)||0, x = out.get(d) || { cn:0, cv:0, dn:0, dv:0 };
+      if(s.transaction_type==="SETTLEMENT" && a>0 && s.payment_method_type && s.payment_method_type!=="bank_transfer"){ x.cn++; x.cv += a; }
+      else if(s.transaction_type==="REFUND"){ x.dn++; x.dv += a; }
+      else return;
+      out.set(d, x);
+    });
+    return out;
+  }
+  window.mpToggleDif = function(){ P.soloDif = !P.soloDif; mpRender(); };
+  window.mpRender = async function(){
+    const el = document.getElementById("mpBody"); if(!el) return;
+    const bar = document.getElementById("mpBar");
+    const ultimo = mpState.reportes.length ? mpState.reportes[0] : null;
+    const cobertura = mpState.rel.length ? loc(mpState.rel.reduce((a,r)=>r.fecha>a?r.fecha:a, "")) : null;
+    if(bar) bar.innerHTML = `<div class="mp-pres">
+        <button type="button" class="${P.preset==="mes"?"on":""}" onclick="mpPreset('mes')">Este mes</button>
+        <button type="button" class="${P.preset==="ant"?"on":""}" onclick="mpPreset('ant')">Mes anterior</button></div>
+      <input type="month" value="${(P.desde||"").slice(0,7)}" onchange="mpMes(this.value)" title="Elegir un mes">
+      <div class="ar-per" style="margin-left:4px"><div class="lbl">Período</div><div class="val">${arDMY(P.desde)} – ${arDMY(P.hasta)}</div></div>
+      <div class="mp-sync">${ultimo?`Última lectura de MP: <b>${arDMY(loc(ultimo.procesado_at))} ${locTs(ultimo.procesado_at).slice(11)}</b>`:"Sin lecturas todavía"}${cobertura?`<br>Datos hasta el <b>${arDMY(cobertura)}</b> · se actualiza solo cada mañana`:""}</div>
+      <button type="button" class="ar-btn-ref" title="Volver a leer los datos" onclick="mpOnOpen(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>`;
+    if(mpState.err){ el.innerHTML = `<div class="ar-warn">No se pudieron leer los datos de Mercado Pago: ${arEsc(mpState.err)}</div>`; return; }
+    if(!mpState.rel.length){ el.innerHTML = `<div class="mp-empty">Todavía no hay reportes de Mercado Pago cargados.</div>`; return; }
+    const D = P.desde, H = P.hasta;
+    const M = modelo(), E = erRango(D, H), F = ffRango(D, H);
+    // cobrado (settlement por fecha de operación)
+    let cobN = 0, cobV = 0, devN = 0, devV = 0, feeS = 0;
+    mpState.setl.forEach(s=>{ const d = loc(s.transaction_date); if(!d || d<D || d>H) return; const a = Number(s.transaction_amount)||0;
+      if(s.transaction_type==="SETTLEMENT" && a>0 && s.payment_method_type && s.payment_method_type!=="bank_transfer"){ cobN++; cobV += a; feeS += Number(s.fee)||0; }
+      else if(s.transaction_type==="REFUND"){ devN++; devV += a; feeS += Number(s.fee)||0; } });
+    const impTot = [...E.imp.values()].reduce((a,v)=>a+v,0);
+    const dcPagos = M.ev.filter(e=>e.tipo==="salida" && e.d>=D && e.d<=H && e.estado!=="particular").reduce((a,e)=>a - e.tax.dc, 0);
+    const dIni = disponible(arAddDays(D,-1)), dFin = disponible(H), lFin = aLiberar(H), lIni = aLiberar(arAddDays(D,-1));
+    const pend = M.ev.filter(e=>(e.tipo==="salida"||e.tipo==="entrada"||e.tipo==="otro") && e.estado==="pendiente").sort((a,b)=>b.d.localeCompare(a.d));
+    const marcadas = M.ev.filter(e=>e.marca && e.estado!=="orden").sort((a,b)=>b.d.localeCompare(a.d));
+    const conOrden = M.ev.filter(e=>e.tipo==="salida" && e.estado==="orden" && e.d>=D && e.d<=H).sort((a,b)=>a.d.localeCompare(b.d));
+    const base = cobV + devV;
+
+    // KPIs
+    const kpis = `<div class="mp-kpis">
+      <div class="mp-kpi hero"><div class="k">Saldo en Mercado Pago</div><div class="v">${dFin==null?"—":arMoney(dFin + (lFin||0))}</div><div class="s">al ${arDMY(H)} · disponible ${dFin==null?"—":arMoney(dFin)}${lFin!=null?` + a liberar ${arMoney(lFin)}`:""}</div></div>
+      <div class="mp-kpi"><div class="k"><i style="background:#009EE3"></i>Cobrado neto</div><div class="v">${arMoney(base)}</div><div class="s">${cobN} cobro${cobN===1?"":"s"} ${arMoney(cobV)} · ${devN} devoluci${devN===1?"ón":"ones"} ${arMoney(devV)}</div></div>
+      <div class="mp-kpi"><div class="k"><i style="background:#F28B82"></i>Comisiones</div><div class="v">${arMoney(E.com)}</div><div class="s">${base?arPct(E.com, base)+" de lo cobrado":"—"} · por fecha de cobro liberado</div></div>
+      <div class="mp-kpi"><div class="k"><i style="background:#F2B544"></i>Impuestos</div><div class="v">${arMoney(impTot)}</div><div class="s">${base?arPct(impTot, base)+" de lo cobrado":"—"}</div></div>
+      <div class="mp-kpi"><div class="k"><i style="background:#2FB57C"></i>Rendimientos</div><div class="v">${arMoney(E.rend)}</div><div class="s">intereses del saldo</div></div>
+      ${pend.length?`<div class="mp-kpi warn"><div class="k">A revisar</div><div class="v">${pend.length}</div><div class="s">movimiento${pend.length===1?"":"s"} sin orden ni marca</div></div>`:""}
+    </div>`;
+
+    // resultado de la cuenta (como en el estado de resultados)
+    const subsImp = [...E.imp.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
+    const gIIBB = subsImp.filter(([k])=>/^Ingresos Brutos/.test(k)), gDC = subsImp.filter(([k])=>/^Débitos/.test(k)), gOt = subsImp.filter(([k])=>!/^Ingresos Brutos|^Débitos/.test(k));
+    const sum = L=>L.reduce((a,[,v])=>a+v,0);
+    const ln = (cls, n, v, p, small)=>`<div class="ln ${cls}"><span class="n">${n}${small?`<small>${small}</small>`:""}</span><span class="p">${p==null?"":p}</span><span class="m ${v<-0.5?"pos":""}">${v<-0.5?"+"+arMoney(-v):arParen(v)}</span></div>`;
+    const pc = v=> base ? arPct(v, base) : "";
+    const res = `<div class="mp-lines">
+        ${ln("g","Comisiones", E.com, pc(E.com), "en el estado de resultados: Gastos bancarios y comisiones")}
+        ${ln("s","Comisiones · Mercado Pago", E.com, pc(E.com))}
+        ${ln("g","Ingresos Brutos", sum(gIIBB), pc(sum(gIIBB)), "retenciones y SIRTAC: pagos a cuenta del IIBB")}
+        ${gIIBB.map(([k,v])=>ln("s", arEsc(k.replace("Ingresos Brutos · ","")), v, pc(v))).join("")}
+        ${ln("g","Impuesto a los débitos y créditos", sum(gDC), pc(sum(gDC)), dcPagos>0.5?`de eso, ${arMoney(dcPagos)} por pagar desde Mercado Pago`:"")}
+        ${gDC.map(([k,v])=>ln("s", arEsc(k.replace("Débitos y créditos · ","")), v, pc(v))).join("")}
+        ${gOt.length?ln("g","Otros impuestos", sum(gOt), pc(sum(gOt))):""}
+        ${ln("g","Rendimientos", -E.rend, pc(E.rend), "en el estado de resultados: Otros ingresos")}
+        ${ln("t","Resultado financiero de Mercado Pago", E.com + impTot - E.rend, pc(E.com + impTot - E.rend))}
+      </div>
+      ${E.particular>0.5?`<div class="mp-note">No incluye ${arMoney(E.particular)} de impuesto a los débitos y créditos de consumos particulares (fuera del club).</div>`:""}
+      ${dcPagos>0.5?`<div class="mp-tip"><b>Pagar desde Mercado Pago cuesta ${arMoney(dcPagos)} en el período</b> (0,6% de impuesto a los débitos y créditos sobre cada pago o transferencia saliente). Conviene pagar las órdenes grandes desde el banco cuando sea posible.</div>`:""}`;
+
+    // libro de la cuenta (disponible)
+    const flujo = F.cobros + F.devol + F.com + F.imp + F.rend + F.ordenes + F.part + F.transf + F.pend + F.entr;
+    const calc = dIni==null ? null : dIni + flujo, difS = (calc==null || dFin==null) ? null : dFin - calc;
+    const lr = (n, v, small)=>`<div class="ln"><span class="n">${n}${small?`<small>${small}</small>`:""}</span><span class="m ${cl(v)}">${Math.abs(v)<0.5?"—":sg(v)}</span></div>`;
+    const libro = `<div class="mp-lines mp-led">
+        <div class="ln g"><span class="n">Saldo disponible al ${arDMY(arAddDays(D,-1))}</span><span class="m">${dIni==null?"—":arMoney(dIni)}</span></div>
+        ${lr("Cobros liberados", F.cobros, "señas y pagos que MP liberó en el período (bruto)")}
+        ${lr("Devoluciones", F.devol)}
+        ${lr("Comisiones", F.com)}
+        ${lr("Impuestos", F.imp)}
+        ${lr("Rendimientos", F.rend)}
+        ${lr("Pagos de órdenes", F.ordenes, `${conOrden.length} pago${conOrden.length===1?"":"s"} conciliado${conOrden.length===1?"":"s"} con órdenes`)}
+        ${lr("Consumos particulares", F.part, "fuera del club, con su impuesto")}
+        ${lr("Transferencias entre cuentas del club", F.transf)}
+        ${lr("Entradas sin clasificar", F.entr)}
+        ${lr("Salidas sin clasificar", F.pend)}
+        <div class="ln t"><span class="n">Saldo disponible al ${arDMY(H)}</span><span class="m">${dFin==null?"—":arMoney(dFin)}</span></div>
+        ${difS!=null?`<div class="ln chk"><span class="n">Control: saldo inicial + movimientos</span><span class="m">${Math.abs(difS)<1?`<span class="mp-chip ok">cierra $0</span>`:`<span class="mp-chip warn">dif. ${sg(difS)}</span>`}</span></div>`:""}
+        ${lFin!=null?`<div class="ln"><span class="n">Plata a liberar al ${arDMY(H)}<small>cobros hechos que MP todavía no liberó (neto de comisión e impuestos)</small></span><span class="m">${arMoney(lFin)}</span></div>`:""}
+      </div>`;
+
+    // cobros por día (barras)
+    const dias = []; for(let d = D; d <= H; d = arAddDays(d,1)) dias.push(d);
+    const mpd = mpMPDia(D, H);
+    const maxB = Math.max(1, ...dias.map(d=>{ const x = mpd.get(d)||{cv:0,dv:0}; return x.cv; }));
+    const barras = `<div class="mp-bars">${dias.map(d=>{ const x = mpd.get(d)||{cn:0,cv:0,dn:0,dv:0};
+        return `<div class="b"><span class="tt">${arDMY(d)}<br>${x.cn} cobro${x.cn===1?"":"s"} · ${arMoney(x.cv)}${x.dn?`<br>${x.dn} devol. · ${arMoney(x.dv)}`:""}</span>${x.dv?`<i class="r" style="height:${Math.min(100,-x.dv/maxB*100)}%"></i>`:""}<i style="height:${x.cv/maxB*100}%"></i></div>`; }).join("")}</div>
+      <div class="mp-bx"><span>${arDM(D)}</span><span>${arDM(H)}</span></div>
+      <div class="mp-leg"><span><i style="background:#009EE3"></i>Cobros (señas)</span><span><i style="background:#F28B82"></i>Devoluciones</span></div>`;
+
+    // conciliación con ATC
+    let concHtml = `<div class="mp-load" style="padding:20px 0">Comparando con ATC…</div>`;
+    const cardConc = id => `<div class="mp-card" id="${id}"><h3>Conciliación con ATC <span class="sub">señas y devoluciones cobradas por Mercado Pago, día por día</span><span class="mp-sw"><button type="button" class="${P.soloDif?"on":""}" onclick="mpToggleDif()">Sólo diferencias</button><button type="button" class="${P.soloDif?"":"on"}" onclick="mpToggleDif()">Todos los días</button></span></h3><div id="${id}_b">${concHtml}</div></div>`;
+
+    // movimientos a revisar
+    const opts = (e)=>{ const t = e.tipo==="salida" ? ["particular","transferencia","orden","otro"] : ["transferencia","particular","otro"]; return t.map(k=>`<option value="${k}">${MARCA_LBL[k]}</option>`).join(""); };
+    const ordOpts = e=>{ const lo = arAddDays(e.d,-20), hi = arAddDays(e.d,20);
+      const L = (arState.ordenes||[]).filter(o=>o.estado==="Pagado" && ((o.fecha_pago && String(o.fecha_pago).slice(0,10)>=lo && String(o.fecha_pago).slice(0,10)<=hi) || (o.fecha_comprobante>=lo && o.fecha_comprobante<=hi)))
+        .sort((a,b)=>Math.abs(arImporteOrden(a)+e.g)-Math.abs(arImporteOrden(b)+e.g)).slice(0,40);
+      return `<option value="">Elegí la orden…</option>` + L.map(o=>`<option value="${arEsc(o.id)}">${arEsc(o.id)} · ${arEsc(o.proveedor||"")} · ${arMoney(arImporteOrden(o))} · ${arEsc(o.metodo||"")}</option>`).join(""); };
+    const revCard = e=>{ const tx = -(e.tax.dc + e.tax.otros);
+      return `<div class="mp-rev" id="mprev_${e.id}">
+        <div class="mp-rev-h"><span class="mt ${e.g<0?"neg":"pos"}" style="color:${e.g<0?"#B42318":"#137B44"}">${sg(e.g)}</span><span class="dt">${arDMY(e.d)} · ${locTs(e.ts).slice(11)}</span>
+          <span class="tx">${e.tipo==="salida"?"Salida de la cuenta":"Entrada a la cuenta"}${e.pm?` · ${arEsc(e.pm)}`:""}${tx>0.5?` · impuesto débitos y créditos ${arMoney(tx)}`:""}</span>
+          <span class="r mp-chip warn">Sin orden de pago</span></div>
+        <div class="mp-rev-f">
+          <select onchange="mpTipoChange(this, ${e.id})">${opts(e)}</select>
+          <select id="mpord_${e.id}" class="hidden">${e.tipo==="salida"?ordOpts(e):""}</select>
+          <input type="text" id="mpnota_${e.id}" placeholder="Nota (qué fue, quién lo autorizó…)">
+          <button type="button" onclick="mpMarcar(${e.id})">Guardar</button>
+        </div></div>`; };
+    const hechaCard = e=>`<div class="mp-rev done"><div class="mp-rev-h"><span class="mt" style="color:${e.g<0?"#B42318":"#137B44"}">${sg(e.g)}</span><span class="dt">${arDMY(e.d)}</span>
+        <span class="mp-chip ${e.estado==="particular"?"gray":"info"}">${arEsc(MARCA_LBL[e.estado]||e.estado)}</span>
+        <span class="tx">${e.marca && e.marca.nota ? "“"+arEsc(e.marca.nota)+"”" : ""}</span>
+        <span class="r"><button type="button" class="mp-sw" style="all:unset;cursor:pointer;font-size:11px;font-weight:700;color:var(--text-3)" onclick="mpDesmarcar('${arEsc(e.sid)}')">Quitar marca</button></span></div>
+        <div class="mp-rev-n">Marcado por ${arEsc(e.marca.marcado_por_nombre||"—")} el ${arDMY(loc(e.marca.marcado_at))}${e.marca.orden_id?` · orden ${arEsc(e.marca.orden_id)}`:""}</div></div>`;
+    const revisar = `<div class="mp-card"><h3>Movimientos a revisar <span class="sub">salidas y entradas de Mercado Pago que no son una orden de pago</span><span class="cnt ${pend.length?"":"ok"}">${pend.length?pend.length+" pendiente"+(pend.length===1?"":"s"):"Todo clasificado"}</span></h3>
+        ${pend.length?pend.map(revCard).join(""):`<div class="mp-empty">No hay movimientos sin clasificar.</div>`}
+        ${marcadas.length?`<div class="ar-gv-sub">Ya clasificados <small>${marcadas.length}</small></div>${marcadas.map(hechaCard).join("")}`:""}
+        <div class="mp-note">Consumo particular: no es gasto del club (ni la salida ni su impuesto); en el flujo de fondos se ve aparte para que el saldo cierre. Transferencia: movimiento entre cuentas del club, no es gasto. Si corresponde a una orden de pago cargada con otra fecha o monto, elegila y queda conciliada.</div></div>`;
+
+    const ordenesHtml = `<div class="mp-card"><h3>Pagos de órdenes desde Mercado Pago <span class="sub">conciliados automáticamente por monto y fecha</span><span class="cnt ok">${conOrden.length}</span></h3>
+      ${conOrden.length?`<div class="mp-tw"><table class="mp-t"><thead><tr><th class="l">Fecha en MP</th><th class="l">Orden</th><th class="l">Proveedor</th><th>Monto</th><th>Imp. débitos y créditos</th></tr></thead><tbody>
+        ${conOrden.map(e=>`<tr><td class="l">${arDMY(e.d)}</td><td class="l">${arEsc(e.orden.id)}${e.multi?` <small>${e.multi} pagos</small>`:""}</td><td class="l">${arEsc(e.orden.proveedor||"—")}<small>${e.orden.fecha_pago?"pagada el "+arDMY(String(e.orden.fecha_pago).slice(0,10)):""}</small></td><td class="neg">${arMoney(e.g)}</td><td>${arMoney(e.tax.dc)}</td></tr>`).join("")}
+        </tbody><tfoot><tr><td class="l" colspan="3">Total</td><td>${arMoney(conOrden.reduce((a,e)=>a+e.g,0))}</td><td>${arMoney(conOrden.reduce((a,e)=>a+e.tax.dc,0))}</td></tr></tfoot></table></div>`
+      : `<div class="mp-empty">${(arState.ordenes||[]).length?"Sin pagos de órdenes desde Mercado Pago en el período.":"Para conciliar con las órdenes de pago hace falta acceso a Pagos."}</div>`}</div>`;
+
+    el.innerHTML = kpis + `<div class="mp-grid">
+        <div class="mp-card"><h3>Resultado de la cuenta <span class="sub">lo que va al estado de resultados</span></h3>${res}</div>
+        <div class="mp-card"><h3>Movimientos de la cuenta <span class="sub">saldo disponible, por fecha de liberación</span></h3>${libro}</div>
+      </div>
+      <div class="mp-card" style="margin-top:16px"><h3>Cobros por día <span class="sub">por fecha de cobro</span></h3>${barras}</div>
+      ${revisar}${cardConc("mpConc")}${ordenesHtml}
+      <div class="mp-note">Fuente: reportes de la cuenta de Mercado Pago del club (“Liberaciones” y “Todas las transacciones”), leídos por la API todas las mañanas; no se guardan datos personales de quienes pagan. Comisiones e impuestos de cada cobro se ven cuando MP lo libera (débito 9 días, saldo en cuenta 7, prepagas 21).</div>`;
+
+    // conciliación (asíncrona: necesita Movimientos de caja de ATC)
+    const A = await atcMP(D, H), box = document.getElementById("mpConc_b"); if(!box) return;
+    if(!A){ box.innerHTML = `<div class="mp-empty">No se pudieron leer los movimientos de caja de ATC.</div>`; return; }
+    let T = { an:0, av:0, mn:0, mv:0, adn:0, adv:0, mdn:0, mdv:0 }, filas = [];
+    dias.forEach(d=>{ const a = A.get(d)||{cn:0,cv:0,dn:0,dv:0}, m = mpd.get(d)||{cn:0,cv:0,dn:0,dv:0};
+      T.an+=a.cn; T.av+=a.cv; T.mn+=m.cn; T.mv+=m.cv; T.adn+=a.dn; T.adv+=a.dv; T.mdn+=m.dn; T.mdv+=m.dv;
+      const dif = (m.cv - a.cv) + (m.dv - a.dv), bad = Math.abs(m.cv-a.cv)>0.5 || Math.abs(m.dv-a.dv)>0.5;
+      if(P.soloDif && !bad) return;
+      if(!a.cn && !m.cn && !a.dn && !m.dn) return;
+      filas.push(`<tr class="${bad?"bad":""}"><td class="l">${arDMY(d)}</td><td>${a.cn} · ${arMoney(a.cv)}</td><td>${m.cn} · ${arMoney(m.cv)}</td><td>${a.dn?a.dn+" · "+arMoney(a.dv):"—"}</td><td>${m.dn?m.dn+" · "+arMoney(m.dv):"—"}</td><td class="${Math.abs(dif)<0.5?"z":cl(dif)}">${Math.abs(dif)<0.5?"—":sg(dif)}</td></tr>`);
+    });
+    const difT = (T.mv - T.av) + (T.mdv - T.adv);
+    box.innerHTML = `<div class="ffr-k">
+        <div><span>Cobros ATC</span><b>${T.an} · ${arMoney(T.av)}</b></div><div><span>Cobros MP</span><b>${T.mn} · ${arMoney(T.mv)}</b></div>
+        <div><span>Devoluciones ATC</span><b>${T.adn} · ${arMoney(T.adv)}</b></div><div><span>Devoluciones MP</span><b>${T.mdn} · ${arMoney(T.mdv)}</b></div>
+        <div class="${Math.abs(difT)<0.5?"tot":"al"}"><span>Diferencia del período</span><b>${Math.abs(difT)<0.5?"$0 ✓":sg(difT)}</b></div></div>
+      ${filas.length?`<div class="mp-tw"><table class="mp-t"><thead><tr><th class="l">Día</th><th>Cobros ATC</th><th>Cobros MP</th><th>Devol. ATC</th><th>Devol. MP</th><th>MP − ATC</th></tr></thead><tbody>${filas.join("")}</tbody></table></div>`
+        : `<div class="mp-empty">${P.soloDif?"Todos los días coinciden.":"Sin movimientos en el período."}</div>`}
+      <div class="mp-note">ATC: movimientos de caja con método Mercado Pago (cobros y devoluciones de seña). MP: “Todas las transacciones”, por fecha de la operación. Una devolución cargada en ATC un día y hecha en MP otro aparece en los dos días con signo contrario; lo que importa es que el período cierre en $0.</div>`;
+  };
+  window.mpTipoChange = function(sel, id){ const o = document.getElementById("mpord_"+id); if(o) o.classList.toggle("hidden", sel.value!=="orden"); };
+  window.mpMarcar = async function(id){
+    const e = modelo().ev.find(x=>x.id===id); if(!e) return;
+    const card = document.getElementById("mprev_"+id), tipo = card.querySelector("select").value, nota = (document.getElementById("mpnota_"+id).value||"").trim();
+    const ord = tipo==="orden" ? (document.getElementById("mpord_"+id).value||"") : null;
+    if(tipo==="orden" && !ord){ showToast("Elegí la orden de pago a la que corresponde.", "warn"); return; }
+    if((tipo==="particular" || tipo==="otro") && !nota){ showToast("Agregá una nota que explique el movimiento.", "warn"); return; }
+    const fila = { source_id:e.sid, tipo, orden_id:ord, nota:nota||null, marcado_por_nombre:(typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : null, marcado_at:new Date().toISOString() };
+    const { error } = await sb.from("lf_mp_marcas").upsert(fila);
+    if(error){ showToast("No se pudo guardar: "+error.message, "warn"); return; }
+    mpState.marcas.set(e.sid, fila); mpState.ev = null; if(typeof arInvalidar==="function") arInvalidar();
+    showToast("Movimiento clasificado: "+MARCA_LBL[tipo]); mpRender();
+  };
+  window.mpDesmarcar = async function(sid){
+    const { error } = await sb.from("lf_mp_marcas").delete().eq("source_id", sid);
+    if(error){ showToast("No se pudo quitar la marca: "+error.message, "warn"); return; }
+    mpState.marcas.delete(sid); mpState.ev = null; if(typeof arInvalidar==="function") arInvalidar(); mpRender();
+  };
+})();
+</script>
+
 </body>
 </html>
 
