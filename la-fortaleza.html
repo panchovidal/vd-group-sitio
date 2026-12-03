@@ -27396,7 +27396,10 @@ const AR_REG = "Regularizador de mov. por error";
   const JUR = { caba:"CABA", buenos_aires:"Bs. As.", cordoba:"Córdoba", santa_fe:"Santa Fe", neuquen:"Neuquén", chubut:"Chubut", mendoza:"Mendoza", tucuman:"Tucumán", entre_rios:"Entre Ríos" };
   const jur = e => JUR[e] || String(e||"").replace(/_/g," ").replace(/\b\w/g, c=>c.toUpperCase());
   const MARCA_LBL = { particular:"Consumo particular", transferencia:"Transferencia a otra cuenta del club", orden:"Corresponde a una orden de pago", otro:"Otro (ver nota)" };
-  const CAT_IMP = "Impuestos", CAT_BAN = "Gastos bancarios y comisiones", CAT_FIN = "Otros ingresos";
+  const CAT_IIBB = "Ingresos Brutos", CAT_DC = "Impuesto a los débitos y créditos", CAT_IMP = "Otros impuestos", CAT_BAN = "Gastos bancarios y comisiones", CAT_FIN = "Otros ingresos";
+  // 03/12/2026 (contador, vía Pancho): el 33% de la suma de débitos + créditos del impuesto se computa como pago a
+  // cuenta de Ganancias → no es gasto; el 67% restante sí.
+  const DC_GANANCIAS = 0.33;
 
   const mpState = window.mpState = { loaded:false, loading:null, err:null, rel:[], setl:[], marcas:new Map(), reportes:[], ev:null, ordenesMP:null };
 
@@ -27518,9 +27521,10 @@ const AR_REG = "Regularizador de mov. por error";
   /* ---------- montos del período ---------- */
   // Estado de resultados: subrubros de impuestos y comisiones (positivo = gasto)
   function erRango(desde, hasta){
-    const out = { com:0, imp:new Map(), rend:0, particular:0, n:0 };
+    const out = { com:0, imp:new Map(), iibb:new Map(), dc:0, dcGan:0, rend:0, particular:0, n:0 };
     if(!mpState.rel.length) return out;
     const add = (k, v)=>{ if(Math.abs(v)>0.004) out.imp.set(k, (out.imp.get(k)||0) + v); };
+    const addI = (k, v)=>{ if(Math.abs(v)>0.004) out.iibb.set(k, (out.iibb.get(k)||0) + v); };
     modelo().ev.forEach(e=>{
       if(e.tipo==="rend"){ if(e.d>=desde && e.d<=hasta) out.rend += e.g; return; }
       const f = (e.tipo==="cobro"||e.tipo==="devol") ? e.der : e.d;
@@ -27528,10 +27532,10 @@ const AR_REG = "Regularizador de mov. por error";
       if(e.estado==="particular"){ out.particular += -(e.tax.dc + e.tax.otros); return; }
       out.n++;
       if(e.tipo==="cobro" || e.tipo==="devol") out.com += -e.fee;
-      add("Débitos y créditos · Mercado Pago", -e.tax.dc);
-      Object.values(e.tax.sirtac).forEach(v=>add("Ingresos Brutos · Mercado Pago (SIRTAC)", -v));
-      Object.entries(e.tax.iibb).forEach(([j,v])=>add("Ingresos Brutos · Mercado Pago (retención "+jur(j)+")", -v));
-      add("Otros impuestos · Mercado Pago", -e.tax.otros);
+      out.dc += -e.tax.dc * (1 - DC_GANANCIAS); out.dcGan += -e.tax.dc * DC_GANANCIAS;
+      Object.values(e.tax.sirtac).forEach(v=>addI("Mercado Pago · SIRTAC", -v));
+      Object.entries(e.tax.iibb).forEach(([j,v])=>addI("Mercado Pago · retención "+jur(j), -v));
+      add("Mercado Pago · otros impuestos", -e.tax.otros);
     });
     return out;
   }
@@ -27582,14 +27586,18 @@ const AR_REG = "Regularizador de mov. por error";
       });
       if(!D.subs.size && Math.abs(D.total)<0.005) G.cats.delete(deCat);
     };
-    // impuestos de las órdenes de pago → "Impuestos" (pagos directos), gastos bancarios → "Gastos bancarios y comisiones"
-    mover("Impuestos y Servicios", CAT_IMP, rb=>/^(iibb|iva|retenciones impositivas|ingresos brutos)$/i.test(rb.trim()),
-      rb=>/iibb|ingresos brutos/i.test(rb) ? "Ingresos Brutos · pagos directos (órdenes)" : rb+" (órdenes)");
+    // 03/12/2026: todo el IIBB del mes en una sola línea "Ingresos Brutos": saldo de la declaración jurada (orden del
+    // proveedor IIBB, mensual a mes vencido) + retenciones y SIRTAC de Mercado Pago (+ Bco. Galicia cuando se integre).
+    mover("Impuestos y Servicios", CAT_IIBB, rb=>/^(iibb|ingresos brutos)$/i.test(rb.trim()), ()=>"Saldo declaración jurada (orden IIBB)");
+    mover("Impuestos y Servicios", CAT_IMP, rb=>/^(iva|retenciones impositivas)$/i.test(rb.trim()), rb=>rb+" (órdenes)");
     mover("Gastos Bancarios", CAT_BAN, ()=>true, rb=>rb+" (órdenes)");
     // Mercado Pago
     const M = erRango(desde, hasta);
     if(Math.abs(M.com) > 0.004){ const B = cat(CAT_BAN); B.subs.set("Comisiones · Mercado Pago", (B.subs.get("Comisiones · Mercado Pago")||0) + M.com); B.subsFact.set("Comisiones · Mercado Pago", (B.subsFact.get("Comisiones · Mercado Pago")||0) + M.com); B.total += M.com; B.fact += M.com; B.n = Math.max(B.n,1); G.total += M.com; if(G.fact!=null) G.fact += M.com; }
-    M.imp.forEach((v,k)=>{ const I = cat(CAT_IMP); I.subs.set(k, (I.subs.get(k)||0) + v); I.subsFact.set(k, (I.subsFact.get(k)||0) + v); I.total += v; I.fact += v; I.n = Math.max(I.n,1); G.total += v; if(G.fact!=null) G.fact += v; });
+    const sumar = (C, k, v)=>{ if(Math.abs(v)<=0.004) return; const I = cat(C); I.subs.set(k, (I.subs.get(k)||0) + v); I.subsFact.set(k, (I.subsFact.get(k)||0) + v); I.total += v; I.fact += v; I.n = Math.max(I.n,1); G.total += v; if(G.fact!=null) G.fact += v; };
+    M.iibb.forEach((v,k)=>sumar(CAT_IIBB, k, v));
+    sumar(CAT_DC, "Mercado Pago (67%; el 33% es pago a cuenta de Ganancias)", M.dc);
+    M.imp.forEach((v,k)=>sumar(CAT_IMP, k, v));
     G.mp = M;
     return G;
   };
@@ -27614,7 +27622,7 @@ const AR_REG = "Regularizador de mov. por error";
       <div class="ar-er-total"><span class="bar" style="background:#009EE3"></span><span class="nm">${CAT_FIN}<small>ingresos financieros, no operativos</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div>
       <div class="ar-er-item"><div class="ar-er-row"><span class="chev"></span><span class="nm">Rendimientos · Mercado Pago<small>intereses del saldo de la cuenta</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div></div></div>`);
     const nota = el.querySelector(".ar-note");
-    if(nota) nota.insertAdjacentHTML("beforeend", ` Mercado Pago: comisiones (en Gastos bancarios y comisiones) e impuestos (Ingresos Brutos —retenciones y SIRTAC— y débitos y créditos, en Impuestos) salen de los reportes de la cuenta y se imputan a la fecha de cada cobro; aparecen cuando MP libera el cobro (hasta 21 días). Los consumos particulares marcados en Ventas › Mercado Pago no son gasto del club. Retenciones de IIBB/SIRTAC y débitos y créditos se muestran como gasto hasta definir con el contador si van como crédito fiscal.`);
+    if(nota) nota.insertAdjacentHTML("beforeend", ` Mercado Pago: comisiones (en Gastos bancarios y comisiones) e retenciones y SIRTAC (en Ingresos Brutos, junto con el saldo de la declaración jurada que se paga con la orden del proveedor IIBB, a mes vencido) e impuesto a los débitos y créditos (sólo el 67%: el 33% es pago a cuenta de Ganancias) salen de los reportes de la cuenta y se imputan a la fecha de cada cobro; aparecen cuando MP libera el cobro (hasta 21 días). Los consumos particulares marcados en Ventas › Mercado Pago no son gasto del club.`);
   };
 
   /* ---------- panel Ventas › Mercado Pago ---------- */
@@ -27687,7 +27695,7 @@ const AR_REG = "Regularizador de mov. por error";
     mpState.setl.forEach(s=>{ const d = loc(s.transaction_date); if(!d || d<D || d>H) return; const a = Number(s.transaction_amount)||0;
       if(s.transaction_type==="SETTLEMENT" && a>0 && s.payment_method_type && s.payment_method_type!=="bank_transfer"){ cobN++; cobV += a; feeS += Number(s.fee)||0; }
       else if(s.transaction_type==="REFUND"){ devN++; devV += a; feeS += Number(s.fee)||0; } });
-    const impTot = [...E.imp.values()].reduce((a,v)=>a+v,0);
+    const impTot = [...E.imp.values()].reduce((a,v)=>a+v,0) + [...E.iibb.values()].reduce((a,v)=>a+v,0) + E.dc;
     const dcPagos = M.ev.filter(e=>e.tipo==="salida" && e.d>=D && e.d<=H && e.estado!=="particular").reduce((a,e)=>a - e.tax.dc, 0);
     const dIni = disponible(arAddDays(D,-1)), dFin = disponible(H), lFin = aLiberar(H), lIni = aLiberar(arAddDays(D,-1));
     const pend = M.ev.filter(e=>(e.tipo==="salida"||e.tipo==="entrada"||e.tipo==="otro") && e.estado==="pendiente").sort((a,b)=>b.d.localeCompare(a.d));
@@ -27706,18 +27714,18 @@ const AR_REG = "Regularizador de mov. por error";
     </div>`;
 
     // resultado de la cuenta (como en el estado de resultados)
-    const subsImp = [...E.imp.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
-    const gIIBB = subsImp.filter(([k])=>/^Ingresos Brutos/.test(k)), gDC = subsImp.filter(([k])=>/^Débitos/.test(k)), gOt = subsImp.filter(([k])=>!/^Ingresos Brutos|^Débitos/.test(k));
+    const gIIBB = [...E.iibb.entries()].sort((a,b)=>a[0].localeCompare(b[0])), gOt = [...E.imp.entries()];
     const sum = L=>L.reduce((a,[,v])=>a+v,0);
     const ln = (cls, n, v, p, small)=>`<div class="ln ${cls}"><span class="n">${n}${small?`<small>${small}</small>`:""}</span><span class="p">${p==null?"":p}</span><span class="m ${v<-0.5?"pos":""}">${v<-0.5?"+"+arMoney(-v):arParen(v)}</span></div>`;
     const pc = v=> base ? arPct(v, base) : "";
     const res = `<div class="mp-lines">
         ${ln("g","Comisiones", E.com, pc(E.com), "en el estado de resultados: Gastos bancarios y comisiones")}
         ${ln("s","Comisiones · Mercado Pago", E.com, pc(E.com))}
-        ${ln("g","Ingresos Brutos", sum(gIIBB), pc(sum(gIIBB)), "retenciones y SIRTAC: pagos a cuenta del IIBB")}
-        ${gIIBB.map(([k,v])=>ln("s", arEsc(k.replace("Ingresos Brutos · ","")), v, pc(v))).join("")}
-        ${ln("g","Impuesto a los débitos y créditos", sum(gDC), pc(sum(gDC)), dcPagos>0.5?`de eso, ${arMoney(dcPagos)} por pagar desde Mercado Pago`:"")}
-        ${gDC.map(([k,v])=>ln("s", arEsc(k.replace("Débitos y créditos · ","")), v, pc(v))).join("")}
+        ${ln("g","Ingresos Brutos", sum(gIIBB), pc(sum(gIIBB)), "retenciones y SIRTAC: se descuentan en la declaración jurada (SIFERE)")}
+        ${gIIBB.map(([k,v])=>ln("s", arEsc(k.replace("Mercado Pago · ","")), v, pc(v))).join("")}
+        ${ln("g","Impuesto a los débitos y créditos", E.dc, pc(E.dc), "sólo el 67% es gasto")}
+        ${ln("s","Total retenido", E.dc + E.dcGan, pc(E.dc + E.dcGan), dcPagos>0.5?`de eso, ${arMoney(dcPagos)} por pagar desde Mercado Pago`:"")}
+        ${ln("s","33% pago a cuenta de Ganancias (no es gasto)", -E.dcGan, null)}
         ${gOt.length?ln("g","Otros impuestos", sum(gOt), pc(sum(gOt))):""}
         ${ln("g","Rendimientos", -E.rend, pc(E.rend), "en el estado de resultados: Otros ingresos")}
         ${ln("t","Resultado financiero de Mercado Pago", E.com + impTot - E.rend, pc(E.com + impTot - E.rend))}
