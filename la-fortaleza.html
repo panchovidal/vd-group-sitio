@@ -2342,6 +2342,18 @@
   .sk-t tr.skr-sc td.nm{box-shadow:inset 3px 0 0 #E9A23B}
   .skr-mod{display:flex;flex-direction:column;align-items:center;gap:3px}
   .skr-help{background:#fff;border:1px solid var(--border);border-radius:13px;margin:0 0 14px;overflow:hidden}
+  /* 09/12/2026 — Menú del día / Consumo del personal en el cómputo, y ventas sin receta con "Ignorar" */
+  .skr-cons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 14px}
+  @media(max-width:900px){.skr-cons{grid-template-columns:1fr}}
+  .skr-cons > div{background:#fff;border:1px solid var(--border);border-radius:13px;padding:12px 15px;min-width:0}
+  .skr-cons > div.vacio{background:#FFFBF2;border-color:#F3DFB3}
+  .skr-cons .h{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .skr-cons .h b{font-size:13.5px;color:var(--navy)} .skr-cons .h span{font-size:12.5px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums}
+  .skr-cons .d{font-size:11.8px;color:var(--text-2);line-height:1.5;margin:5px 0 7px}
+  .skr-cons .l{font-size:11.8px;line-height:1.7;color:var(--text-1,#1F2A44)} .skr-cons .mut{color:var(--text-3)}
+  .skr-sr{margin:7px 0 4px;display:flex;flex-direction:column;gap:5px}
+  .skr-sr > div{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.65);border-radius:8px;padding:5px 8px}
+  .skr-sr small{font-weight:600;opacity:.85}
   .skr-help summary{cursor:pointer;list-style:none;padding:11px 15px;font-size:12.5px;font-weight:800;color:var(--text-2);display:flex;align-items:center;gap:8px}
   .skr-help summary::-webkit-details-marker{display:none}
   .skr-help summary:before{content:"?";width:20px;height:20px;border-radius:50%;background:var(--sk-soft);display:grid;place-items:center;font-size:11px;color:var(--text-2)}
@@ -20036,10 +20048,15 @@ async function computar(ini, fin, ventasRows){
      también se suma acá (para que el stock físico/la fuga lo expliquen), pero además se guarda
      aparte en persAcc para poder descontar su valor del CMV y mostrarlo en Personal/Empleados
      (ver más abajo y confirmarComputo/arRenderER). */
-  menuEnPeriodo(d0, d1).forEach(it=>accAdd(acc, "i:"+it.insumo_id, it.cantidad, "Menú del día"+(it.titulo?" · "+it.titulo:"")+" ("+fD(it.fecha)+")"));
+  /* 09/12/2026 — además se guarda aparte (menuAcc) para mostrar en el cómputo cuánto explicó cada carga. */
+  const menuAcc = {}, menuL = menuEnPeriodo(d0, d1), persL = personalEnPeriodo(d0, d1);
+  menuL.forEach(it=>{ const src = "Menú del día"+(it.titulo?" · "+it.titulo:"")+" ("+fD(it.fecha)+")";
+    accAdd(acc, "i:"+it.insumo_id, it.cantidad, src); accAdd(menuAcc, "i:"+it.insumo_id, it.cantidad, src); });
   const persAcc = {};
-  personalEnPeriodo(d0, d1).forEach(it=>{ const src = "Consumo personal"+(it.titulo?" · "+it.titulo:"")+" ("+fD(it.fecha)+")";
+  persL.forEach(it=>{ const src = "Consumo personal"+(it.titulo?" · "+it.titulo:"")+" ("+fD(it.fecha)+")";
     accAdd(acc, "i:"+it.insumo_id, it.cantidad, src); accAdd(persAcc, "i:"+it.insumo_id, it.cantidad, src); });
+  // cargas incluidas (fecha + título), para mostrarlas en el cómputo
+  const cargas = L=>{ const m = {}; L.forEach(it=>{ const k = it.orden_id; (m[k] = m[k] || { f:it.fecha, t:it.titulo||"", n:0 }).n++; }); return Object.values(m).sort((a,b)=>a.f<b.f?-1:1); };
   const out = [];
   Object.values(S.items).forEach(it=>{
     const k = it.k, md = modo(k);
@@ -20077,6 +20094,8 @@ async function computar(ini, fin, ventasRows){
        su $ se descuenta de cmv acá y queda expuesto en r.pers$ (mismo costo de referencia r.cu
        que el resto del ítem, sea real o teórico) para que el Estado de Resultados lo muestre
        aparte en vez de mezclarlo en Mercadería/CMV. */
+    const menuQ = it.t==="i" && menuAcc[k] ? menuAcc[k].q : 0;
+    if(Math.abs(menuQ)>1e-9){ r.menu = r6(menuQ); r.menu$ = isNum(r.cu) ? r2(menuQ*r.cu) : null; }
     const persQ = it.t==="i" && persAcc[k] ? persAcc[k].q : 0;
     if(Math.abs(persQ)>1e-9){
       r.pers = r6(persQ);
@@ -20085,11 +20104,12 @@ async function computar(ini, fin, ventasRows){
     }
     out.push(r);
   });
-  return { desde:d0, hasta:d1, ini:ini.id, fin:fin.id, items:out, tot:totales(out, vres), ventas:vres };
+  const tot = totales(out, vres); tot.menuCargas = cargas(menuL); tot.persCargas = cargas(persL);
+  return { desde:d0, hasta:d1, ini:ini.id, fin:fin.id, items:out, tot, ventas:vres };
 }
 function totales(items, vres){
   const T0 = { cmv:0, cmvReal:0, cmvTeo:0, fuga:0, perdida:0, sobrante:0, compras:0, prod:0, comprasSinTeo:0, nReal:0, nSinConteo:0, nTeo:0, nSinPrecio:0, consReal:0,
-    siV:0, sfV:0, sinRecGasto:0, sinRecStock:0, nSinRec:0, noMerc:0, nNoMerc:0, personal:0, nPersonal:0, personalSinPrecio:0 };
+    siV:0, sfV:0, sinRecGasto:0, sinRecStock:0, nSinRec:0, noMerc:0, nNoMerc:0, personal:0, nPersonal:0, personalSinPrecio:0, menu:0, nMenu:0, menuSinPrecio:0 };
   items.forEach(r=>{
     if(isNum(r.cmv)){ T0.cmv += r.cmv; if(r.m==="real") T0.cmvReal += r.cmv; else T0.cmvTeo += r.cmv; }
     if(r.t==="i") T0.compras += r.en$||0; else T0.prod += r.en$||0;
@@ -20104,6 +20124,7 @@ function totales(items, vres){
     /* 25/11/2026 — Consumo Personal: ya se descontó de r.cmv en computar(); acá solo se totaliza
        para exponerlo (Estado de Resultados > Personal/Empleados, ver arRenderER). */
     if(Math.abs(r.pers||0)>1e-9){ T0.nPersonal++; if(isNum(r.pers$)) T0.personal += r.pers$; else T0.personalSinPrecio++; }
+    if(Math.abs(r.menu||0)>1e-9){ T0.nMenu++; if(isNum(r.menu$)) T0.menu += r.menu$; else T0.menuSinPrecio++; }
   });
   if(vres){ Object.assign(T0, { ventas:vres.impTot, ventasOk:vres.impOk, vSinVinc:vres.nSinVinc, vSinRec:vres.nSinRec, vOk:vres.nOk, vIgn:vres.nIgn, impSinVinc:vres.impSinVinc, impSinRec:vres.impSinRec }); }
   Object.keys(T0).forEach(k=>T0[k]=r2(T0[k]));
@@ -20114,12 +20135,13 @@ function consolidar(list){
   const L = list.slice().sort((a,b)=>a.desde<b.desde?-1:1);
   const by = {};
   L.forEach((c,ix)=>{ (c.resultado.items||[]).forEach(r=>{
-    const x = by[r.k] || (by[r.k] = { k:r.k, t:r.t, id:r.id, n:r.n, u:r.u, g:r.g, c:r.c, en:0, en$:0, te:0, re:0, fu:0, f$:0, c$:0, cmv:0, pers:0, pers$:0, ms:new Set(), src:{}, compras:[], _first:ix, _hasRe:false, _hasF:false, _hasC:false, _hasPers$:false });
+    const x = by[r.k] || (by[r.k] = { k:r.k, t:r.t, id:r.id, n:r.n, u:r.u, g:r.g, c:r.c, en:0, en$:0, te:0, re:0, fu:0, f$:0, c$:0, cmv:0, pers:0, pers$:0, menu:0, menu$:0, ms:new Set(), src:{}, compras:[], _first:ix, _hasRe:false, _hasF:false, _hasC:false, _hasPers$:false });
     x.n=r.n; x.u=r.u; x.g=r.g; x.c=r.c;
     x.en+=r.en||0; x.en$+=r.en$||0; x.te+=r.te||0; x.ms.add(r.m);
     if(isNum(r.re)){ x.re+=r.re; x._hasRe=true; } if(isNum(r.fu)) x.fu+=r.fu; if(isNum(r.f$)){ x.f$+=r.f$; x._hasF=true; }
     if(isNum(r.c$)){ x.c$+=r.c$; x._hasC=true; } if(isNum(r.cmv)) x.cmv+=r.cmv;
     if(isNum(r.pers)) x.pers+=r.pers; if(isNum(r.pers$)){ x.pers$+=r.pers$; x._hasPers$=true; }
+    if(isNum(r.menu)) x.menu+=r.menu; if(isNum(r.menu$)) x.menu$+=r.menu$;
     if(ix===x._first && isNum(r.si)){ x.si=r.si; x.siV=r.siV; } if(isNum(r.sf)){ x.sf=r.sf; x.sfV=r.sfV; x._lastIx=ix; }
     (r.src||[]).forEach(([s,q])=>x.src[s]=(x.src[s]||0)+q);
     x.compras = x.compras.concat(r.compras||[]).slice(-12);
@@ -20137,6 +20159,8 @@ function consolidar(list){
   });
   const tot = totales(items, null);
   ["ventas","ventasOk","vSinVinc","vSinRec","vOk","vIgn","impSinVinc","impSinRec"].forEach(k=>tot[k]=sum(L,c=>(c.resultado.tot||{})[k]||0));
+  const cg = k=>L.every(c=>Array.isArray((c.resultado.tot||c.totales||{})[k])) ? [].concat(...L.map(c=>(c.resultado.tot||c.totales)[k])) : undefined;
+  tot.menuCargas = cg("menuCargas"); tot.persCargas = cg("persCargas");
   return { desde:L[0].desde, hasta:L[L.length-1].hasta, items, tot, partes:L.map(c=>({ id:c.id, desde:c.desde, hasta:c.hasta })) };
 }
 
@@ -21270,10 +21294,32 @@ function resRender(){
     <div><b class="t">3 · Fuga (diferencia)</b><code>Consumo real − Ventas en sistema</code> <b style="color:var(--sk-bad)">Rojo</b>: faltante, se usó más de lo vendido (merma, descarte, consumo interno, recetas cortas, pérdida). <b style="color:var(--sk-info)">Azul</b>: sobrante, se usó menos de lo que dicen las recetas: a favor, pero hay que revisar recetas, conteos o compras sin cargar.</div>
     <div><b class="t">4 · En pesos</b><b>Mercadería vendida</b> es lo que va al estado de resultados: contados = stock inicial $ + compras $ − stock al cierre $ (FIFO, ya incluye la fuga); en teórico = ventas × receta × costo; compras sin receta = gasto del período. <b>Stock al cierre</b> es el valor de lo contado al final.</div>
   </div></details>`;
+  /* 09/12/2026 — Menú del día y Consumo del personal: qué cargas entraron al cómputo y adónde va cada una. */
+  if(!Array.isArray(t.menuCargas) || !Array.isArray(t.persCargas)){
+    h += note("", `Este cómputo se calculó antes de que el detalle de <b>Menú del día</b> y <b>Consumo del personal</b> se mostrara acá. ${R.guardado?`<a href="#" data-act="rec" style="color:inherit;font-weight:800">Recalculalo</a> para verlo.`:"Volvé a calcularlo para verlo."}`);
+  } else {
+    const cgTxt = L=>L.length ? L.map(c=>`${fD(c.f).slice(0,5)}${c.t?` · ${esc(c.t)}`:""} <span class="mut">(${c.n} insumo${c.n===1?"":"s"})</span>`).join(" · ") : `<span class="mut">No hay cargas en el período.</span>`;
+    const sp = n=>n?` · <span class="sk-tag warn">${n} sin precio</span>`:"";
+    h += `<div class="skr-cons">
+      <div class="${t.menuCargas.length?"":"vacio"}"><div class="h"><b>Menú del día</b><span>${t.menuCargas.length} carga${t.menuCargas.length===1?"":"s"} · ${money(t.menu||0)}${sp(t.menuSinPrecio)}</span></div>
+        <div class="d">Los insumos cargados en <i>Consumo › Menú del día</i> se descuentan del stock como si fueran ventas y su costo queda en la <b>mercadería vendida (CMV)</b>. Por eso la venta “Menú del día” en ATC no necesita receta: se ignora.</div>
+        <div class="l">${cgTxt(t.menuCargas)}</div></div>
+      <div class="${t.persCargas.length?"":"vacio"}"><div class="h"><b>Consumo del personal</b><span>${t.persCargas.length} carga${t.persCargas.length===1?"":"s"} · ${money(t.personal||0)}${sp(t.personalSinPrecio)}</span></div>
+        <div class="d">También se descuenta del stock (explica parte del consumo real), pero su costo <b>sale del CMV</b> y va al Estado de resultados en <b>Personal / Empleados</b>.</div>
+        <div class="l">${cgTxt(t.persCargas)}</div></div>
+    </div>`;
+  }
   const avisos = [];
   if(t.nSinConteo) avisos.push(`<b>${t.nSinConteo}</b> ítem${t.nSinConteo===1?"":"s"} en stock real no ${t.nSinConteo===1?"tiene":"tienen"} conteo en alguna de las dos puntas: entra${t.nSinConteo===1?"":"n"} con el teórico (marcados “Real · sin conteo”).`);
   if(!R.consolidado && t.vSinVinc) avisos.push(`<b>${t.vSinVinc}</b> venta${t.vSinVinc===1?"":"s"} sin vincular a un artículo (${money(t.impSinVinc)}) no ${t.vSinVinc===1?"suma":"suman"} consumo teórico.${R.ventasIn&&R.ventasIn.rows?` <a href="#" data-act="vinculos" style="color:inherit;font-weight:800">Revisar vínculos</a>`:""}`);
-  if(!R.consolidado && t.vSinRec) avisos.push(`<b>${t.vSinRec}</b> artículo${t.vSinRec===1?"":"s"} vendido${t.vSinRec===1?"":"s"} sin receta (${money(t.impSinRec)}).`);
+  if(!R.consolidado && t.vSinRec){
+    // 09/12/2026 — se listan los artículos, con la opción de ignorarlos ahí mismo
+    const sr = (R.ventasList||[]).filter(v=>v.s==="sin_receta").sort((a,b)=>(b.i||0)-(a.i||0));
+    const esMenu = n=>/men[uú] del d[ií]a/i.test(n||"");
+    avisos.push(`<b>${t.vSinRec}</b> artículo${t.vSinRec===1?"":"s"} vendido${t.vSinRec===1?"":"s"} sin receta (${money(t.impSinRec)}): no suma${t.vSinRec===1?"":"n"} consumo teórico.`+
+      (sr.length ? `<div class="skr-sr">${sr.map(v=>`<div><span><b>${esc(v.n)}</b> · ${fmtQ(v.u)} u · ${money(v.i)}${esMenu(v.n)?` <small>— su consumo ya sale de las cargas de Menú del día: ignoralo</small>`:` <small>— cargale la receta en Costeo, o ignoralo si no consume mercadería</small>`}</span><button type="button" class="sk-btn xs" data-act="ignsr" data-n="${esc(v.n)}">Ignorar</button></div>`).join("")}</div>` : "")+
+      `${R.ventasIn&&R.ventasIn.rows?` <a href="#" data-act="vinculos" style="color:inherit;font-weight:800">Revisar vínculos</a>`:""}`);
+  }
   if(t.nSinPrecio) avisos.push(`<b>${t.nSinPrecio}</b> ítem${t.nSinPrecio===1?"":"s"} sin compras ni producción para valorizar: su costo queda en $0.`);
   if(t.nSinRec) avisos.push(`<b>${t.nSinRec} insumo${t.nSinRec===1?"":"s"} en teórico</b> se compraron en el período (${money((t.sinRecGasto||0)+(t.sinRecStock||0))}) y ninguna receta vendida los consumió: ${money(t.sinRecGasto||0)} entran como <b>gasto del período</b>${t.sinRecStock?` y ${money(t.sinRecStock)} quedan en stock`:""}. <a href="#" data-act="sinrec" style="color:inherit;font-weight:800">Ver cuáles y decidir cómo tomarlos</a>`);
   else if(t.comprasSinTeo>0.5) avisos.push(`Hay ${money(t.comprasSinTeo)} de compras de insumos en teórico que ninguna receta vendida consume. ${R.guardado?`<a href="#" data-act="rec" style="color:inherit;font-weight:800">Recalculá</a> el cómputo para ver cuáles son y elegir cómo tomarlos.`:"Recalculá el cómputo para ver cuáles son."}`);
@@ -21335,6 +21381,13 @@ function resRender(){
       if(a==="xls") return resExcel(R);
       if(a==="xlsv") return resExcelVentas(R);
       if(a==="vinculos") return vinculosModal(R.ventasIn.rows, async()=>{ if(R.preview) return wizCalcular(); if(R.guardado) return recalcular(R.id); });
+      if(a==="ignsr"){ // 09/12/2026 — ignorar una venta sin receta desde el aviso
+        const nom = b.dataset.n, key = norm(nom); b.disabled = true;
+        const up = { nombre:key, articulo_id:null, ignorar:true, modificado_por_nombre:uname(), modificado_fecha:new Date().toISOString() };
+        const {error} = await sb.from(T("stock_ventas_map")).upsert(up,{onConflict:"nombre"});
+        if(error){ console.warn(error); toast("No se pudo ignorar la venta","warn"); b.disabled=false; return; }
+        S.vmap[key] = up; log("Ignoró una venta sin receta en el cómputo", nom); toast(`“${nom}” se ignora en los cómputos`);
+        if(R.preview) return wizCalcular(); if(R.guardado) return recalcular(R.id, true); return; }
       return; }
     const tr=e.target.closest("tr[data-k]"); if(tr) detalleItem(R, tr.dataset.k);
   };
