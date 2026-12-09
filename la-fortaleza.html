@@ -3782,15 +3782,40 @@
     <section class="module-screen" id="moduleVentas">
       <div class="pagos-shell" id="ventasSubnav">
         <div class="pagos-topbar">
-          <div class="pagos-tab active" data-vpane="resumen" onclick="goVentasPane('resumen')">Facturación</div>
+          <div class="pagos-tab active" data-vpane="percibido" onclick="goVentasPane('percibido')">Facturación</div>
+          <div class="pagos-tab" data-vpane="resumen" onclick="goVentasPane('resumen')">Facturación 2</div>
           <div class="pagos-tab" data-vpane="analisis" onclick="goVentasPane('analisis')">Análisis de resultados</div>
           <div class="pagos-tab" data-vpane="mercadopago" onclick="goVentasPane('mercadopago')">Mercado Pago</div>
         </div>
         <div class="pagos-body">
-          <section class="pagos-pane active" id="vpaneResumen">
+          <!-- VENTAS › FACTURACIÓN · LO PERCIBIDO (09/12/2026) -->
+          <section class="pagos-pane active" id="vpanePercibido">
             <div class="screen-header">
               <div style="flex:1;">
                 <h1 style="font-size:20px;margin:0;font-weight:800;">Facturación</h1>
+                <div class="sub" style="font-size:12.5px;color:var(--text-2);">Lo percibido en el período, cuenta por cuenta: lo que cobró ATC contra lo que entró en la caja, Nave, el Banco Galicia y Mercado Pago</div>
+              </div>
+            </div>
+            <div class="screen-scroll">
+              <div class="mp-wrap">
+                <div class="mp-bar ar-bar" id="fpBar"></div>
+                <div class="fp-up">
+                  <div class="fp-drop" id="fpDrop">
+                    <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"/></svg></div>
+                    <div><div class="t">Subí los reportes del día</div><div class="s">Nave: Detalle de operaciones (.xlsx) · Banco Galicia: extracto de la cuenta corriente (.xlsx). Podés soltar los dos juntos; el sitio reconoce cuál es cuál.</div></div>
+                    <input type="file" id="fpFile" accept=".xlsx,.xls" multiple style="display:none">
+                  </div>
+                  <div class="fp-cov" id="fpCov"></div>
+                </div>
+                <div id="fpBody"><div class="mp-load">Leyendo movimientos de caja de ATC, Nave y Galicia…</div></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="pagos-pane" id="vpaneResumen">
+            <div class="screen-header">
+              <div style="flex:1;">
+                <h1 style="font-size:20px;margin:0;font-weight:800;">Facturación 2</h1>
                 <div class="sub" style="font-size:12.5px;color:var(--text-2);">Ventas del club en el rango de fechas elegido, según los reportes exportados de ATC</div>
               </div>
               <div class="ventas-side-config">
@@ -7176,7 +7201,7 @@ function tieneSeccionFortaleza(mod){
    La base aplica la misma regla en los datos sensibles (has_subseccion): Socios, Dividendos
    (Análisis de resultados) y Liquidación. */
 const SUB_TABS = {
-  ventas:   { map:{ resumen:"facturacion", analisis:"analisis", mercadopago:"mercadopago" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
+  ventas:   { map:{ percibido:"facturacion", resumen:"facturacion2", analisis:"analisis", mercadopago:"mercadopago" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
   pagos:    { map:{ lista:"lista", cuentas:"cuentas", nueva:"nueva" }, sel:"#pagosSubnav [data-pane]", attr:"pane", extra:{ nueva:["#ctaNuevaBtn"] } },
   cajaMayor:{ map:{ imputacion:"imputacion", historial:"historial" }, sel:"#cmSubnav [data-cmpane]", attr:"cmpane" },
   costeo:   { map:{ compras:"compras", insumos:"insumos", recetas:"recetas", precios:"precios" }, sel:"#costeoSubnav [data-cxtab]", attr:"cxtab" },
@@ -8074,7 +8099,10 @@ function goModule(mod){
   document.getElementById("module"+mod.charAt(0).toUpperCase()+mod.slice(1)).classList.add("active");
   if(mod==="config"){ cfgOnEnterModule(); }
   if(mod==="pagos"){ pgOnEnterModule(); }
-  if(mod==="ventas"){ initVentasResumen(); const vp = document.querySelector("#ventasSubnav .pagos-tab.active"); if(vp && vp.dataset.vpane==="analisis") arOnOpen(); }
+  if(mod==="ventas"){ initVentasResumen(); const vp = document.querySelector("#ventasSubnav .pagos-tab.active");
+    if(vp && vp.dataset.vpane==="analisis") arOnOpen();
+    if(vp && vp.dataset.vpane==="percibido" && typeof fpOnOpen==="function") fpOnOpen();
+    if(vp && vp.dataset.vpane==="mercadopago" && typeof mpOnOpen==="function") mpOnOpen(); }
   if(mod==="cajaMayor"){ cmInit(); }
   if(mod==="costeo"){ cxOnEnterModule(); }
   if(mod==="stock"){ SK.onEnterStock(); }
@@ -8090,6 +8118,7 @@ function goVentasPane(pane){
   document.getElementById("vpane"+pane.charAt(0).toUpperCase()+pane.slice(1)).classList.add("active");
   if(pane==="analisis") arOnOpen();
   if(pane==="mercadopago" && typeof mpOnOpen==="function") mpOnOpen();
+  if(pane==="percibido" && typeof fpOnOpen==="function") fpOnOpen();
 }
 function goPane(pane){
   pane = subTabPermitida("pagos", pane);
@@ -22285,7 +22314,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
    ===================================================================== */
 (function(){
   var NAV = {
-    ventas:   [["Facturación",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]'],["Mercado Pago",'#ventasSubnav [data-vpane="mercadopago"]']],
+    ventas:   [["Facturación",'#ventasSubnav [data-vpane="percibido"]'],["Facturación 2",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]'],["Mercado Pago",'#ventasSubnav [data-vpane="mercadopago"]']],
     cajaMayor:[["Nuevo cierre de caja",'#cmSubnav [data-cmpane="imputacion"]'],["Historial de cierres de caja",'#cmSubnav [data-cmpane="historial"]']],
     pagos:    [["Lista de órdenes",'#pagosSubnav [data-pane="lista"]'],["Cuentas Corrientes",'#pagosSubnav [data-pane="cuentas"]']],
     costeo:   [["Carga de compras",'#costeoSubnav [data-cxtab="compras"]'],["Insumos",'#costeoSubnav [data-cxtab="insumos"]'],["Recetas",'#costeoSubnav [data-cxtab="recetas"]'],["Lista de precios",'#costeoSubnav [data-cxtab="precios"]']],
@@ -27845,6 +27874,561 @@ const AR_REG = "Regularizador de mov. por error";
     const { error } = await sb.from("lf_mp_marcas").delete().eq("source_id", sid);
     if(error){ showToast("No se pudo quitar la marca: "+error.message, "warn"); return; }
     mpState.marcas.delete(sid); mpState.ev = null; if(typeof arInvalidar==="function") arInvalidar(); mpRender();
+  };
+})();
+</script>
+
+<style>
+  /* ===== Facturación · lo percibido (09/12/2026) ===== */
+  .fp-up{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch;margin-bottom:16px;}
+  .fp-drop{flex:1 1 420px;border:1.5px dashed #C9D2E3;border-radius:14px;background:#FAFBFE;padding:14px 18px;display:flex;align-items:center;gap:14px;cursor:pointer;transition:.15s;min-width:0;}
+  .fp-drop:hover,.fp-drop.over{border-color:#5977D2;background:#F1F4FD;}
+  .fp-drop .ic{width:38px;height:38px;border-radius:11px;background:#E8EDFB;color:#3B57B8;display:flex;align-items:center;justify-content:center;flex:none;}
+  .fp-drop .ic svg{width:20px;height:20px;}
+  .fp-drop .t{font-size:13px;font-weight:800;color:var(--navy);}
+  .fp-drop .s{font-size:11.5px;color:var(--text-3);margin-top:2px;line-height:1.45;}
+  .fp-cov{flex:0 1 340px;background:#fff;border:1px solid var(--border);border-radius:14px;padding:10px 14px;font-size:11.5px;color:var(--text-2);line-height:1.7;}
+  .fp-cov b{color:var(--navy);}
+  .fp-cov .w{color:#B5760A;font-weight:700;}
+  .fp-acc{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:16px;}
+  .fp-acc .a{background:#fff;border:1px solid var(--border);border-radius:14px;padding:12px 14px;cursor:pointer;transition:.15s;min-width:0;}
+  .fp-acc .a:hover{border-color:#B9C4DD;box-shadow:0 2px 10px rgba(16,24,40,.06);}
+  .fp-acc .a .k{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);display:flex;align-items:center;gap:6px;}
+  .fp-acc .a .k i{width:8px;height:8px;border-radius:3px;display:inline-block;}
+  .fp-acc .a .v{font-size:20px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;margin:3px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .fp-acc .a .s{font-size:11px;color:var(--text-3);font-weight:600;line-height:1.45;}
+  .fp-acc .a.tot{background:linear-gradient(135deg,#1B2B5B 0%,#2B437F 100%);border-color:transparent;cursor:default;}
+  .fp-acc .a.tot .k,.fp-acc .a.tot .s{color:rgba(255,255,255,.78);} .fp-acc .a.tot .v{color:#fff;}
+  .fp-st{display:inline-block;font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px;margin-top:5px;}
+  .fp-st.ok{background:#E4F6EA;color:#137B44;} .fp-st.warn{background:#FFF1DA;color:#B5760A;} .fp-st.bad{background:#FDE8E7;color:#B42318;} .fp-st.gray{background:#F0F2F7;color:#5B6478;}
+  .fp-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:14px;}
+  .fp-form > div{padding:10px 14px;border-right:1px solid var(--border);background:#FAFBFE;}
+  .fp-form > div:last-child{border-right:none;background:#F2F6FF;}
+  .fp-form span{display:block;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);}
+  .fp-form b{display:block;font-size:16px;color:var(--navy);font-variant-numeric:tabular-nums;margin-top:2px;}
+  .fp-form small{display:block;font-size:10.5px;color:var(--text-3);font-weight:600;margin-top:1px;}
+  .fp-t td.tn{text-align:left;white-space:nowrap;}
+  .fp-t td.tn b{color:var(--navy);} .fp-t td.tn small{display:block;}
+  .fp-t tr.jd td{background:#F6F8FC;font-weight:800;font-size:11px;color:var(--text-2);text-transform:uppercase;letter-spacing:.04em;padding:6px 10px;}
+  .fp-t tr.click{cursor:pointer;} .fp-t tr.click:hover td{background:#F7F9FD;}
+  .fp-t tr.det > td{padding:0 10px 12px;background:#FBFCFE;text-align:left;}
+  .fp-det{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;padding-top:10px;}
+  .fp-det h4{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);margin:0 0 6px;}
+  .fp-li{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:4px 0;border-bottom:1px dashed #E6E9F1;}
+  .fp-li span{color:var(--text-2);min-width:0;line-height:1.45;}
+  .fp-li b{font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .fp-li.warn span,.fp-li.warn b{color:#B5760A;}
+  .fp-al{background:#FFF8EC;border:1px solid #F5DDB0;border-radius:10px;padding:8px 12px;font-size:12px;color:#8A4B00;margin:8px 0;line-height:1.5;}
+  .fp-ok{background:#F0FAF4;border:1px solid #CBEBD7;border-radius:10px;padding:8px 12px;font-size:12px;color:#137B44;margin:8px 0;}
+  .fp-chev{display:inline-block;width:10px;color:var(--text-3);transition:transform .15s;}
+  tr.open .fp-chev{transform:rotate(90deg);}
+</style>
+<script>
+/* =====================================================================
+   FACTURACIÓN · LO PERCIBIDO (09/12/2026, definido con Pancho y Vicente)
+   Para un período (jornadas con corte 05:00) se concilia lo que ATC dice que se cobró, cuenta por
+   cuenta, contra lo que realmente entró:
+     · Efectivo: sólo ATC. Saldo inicial = apertura del primer turno; saldo final = cierre del último.
+       Percibido = saldo final − saldo inicial + retiros. Por turno (TM/TT): apertura, cobros,
+       devoluciones, retiros (a caja mayor / de dinero), ajustes (redondeo, regularizador, ingreso) y
+       cierre; control de que cada turno cierra y de que el cierre de un turno es la apertura del
+       siguiente. Se reusan las reglas de Caja Mayor (ráfagas de cierres/aperturas corregidas).
+     · QR (Nave): ATC "Cheque" contra el informe de Nave, operación por operación (monto y hora).
+       Incluye los cobros con tarjeta de Nave Point (también se cargan como "Cheque" en ATC:
+       verificado 07 y 08/12: ATC = Nave al peso).
+     · Transferencias (Banco Galicia): ATC "Transferencia" contra los créditos del extracto que no
+       son de Nave. El extracto no trae hora; cada transferencia se ubica por las acreditaciones de Nave
+       vecinas (que sí tienen hora), ±1 día, y toma el turno del cobro de ATC con el que empareja.
+     · Mercado Pago: ATC contra "Todas las transacciones" de la API (ya automatizado).
+     · Posnet / tarjetas: ATC, pendiente de integrar.
+   Los turnos se arman con las aperturas y cierres de caja de ATC. Nave y Galicia los sube quien
+   controla la diaria (se guardan en lf_nave_ops / lf_galicia_movs sin datos personales).
+   ===================================================================== */
+(function(){
+  if(typeof AR_SITE==="undefined" || AR_SITE.pre!=="lf") return;
+  const FP = window.fpState = { desde:null, hasta:null, preset:"ayer", caja:null, nave:[], gal:[], loading:null, abiertos:new Set(), soloDif:true };
+  const esc = arEsc, money = v=>arMoney(v), sg = v=>(v>0.5?"+":"")+arMoney(v);
+  const near0 = v=>Math.abs(v)<0.5;
+  const pad = n=>String(n).padStart(2,"0");
+  const hhmm = d=>d ? pad(d.getHours())+":"+pad(d.getMinutes()) : "—";
+  const dLbl = iso=>{ const d = arDate(iso); return ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"][d.getDay()]+" "+arDM(iso); };
+  const norm = s=>String(s==null?"":s).trim().toLowerCase();
+  const num = v=>{ if(v==null || v==="-" || v==="") return 0; if(typeof v==="number") return v;
+    let s = String(v).trim(); if(/,\d{1,2}$/.test(s)) s = s.replace(/\./g,"").replace(",","."); else s = s.replace(/,/g,""); const n = Number(s); return isFinite(n)?n:0; };
+
+  /* ---------- período ---------- */
+  function setPreset(p){
+    FP.preset = p; const hoy = arToday();
+    if(p==="ayer"){ FP.desde = FP.hasta = arAddDays(hoy,-1); }
+    else if(p==="semana"){ const d = arDate(hoy), dow = d.getDay(), lun = arAddDays(hoy, -(dow===0?6:dow-1)); FP.desde = arAddDays(lun,-7); FP.hasta = arAddDays(lun,-1); }
+    else if(p==="mes"){ FP.desde = arMonthStart(hoy); FP.hasta = arAddDays(hoy,-1) < FP.desde ? FP.desde : arAddDays(hoy,-1); }
+    else if(p==="mesAnt"){ const ini = arMonthStart(arAddDays(arMonthStart(hoy),-1)); FP.desde = ini; FP.hasta = arMonthEnd(ini); }
+  }
+  window.fpPreset = function(p){ if(p!=="personalizado") setPreset(p); else FP.preset = p; fpRender(); };
+  window.fpFechas = function(){ const d = document.getElementById("fpD").value, h = document.getElementById("fpH").value; if(!d||!h) return; FP.preset = "personalizado"; FP.desde = d<=h?d:h; FP.hasta = d<=h?h:d; fpRender(); };
+
+  /* ---------- carga ---------- */
+  async function cargar(force){
+    if(FP.loading) return FP.loading;
+    FP.loading = (async ()=>{
+      const [caja, nave, gal] = await Promise.all([
+        (!FP.caja || force) ? vFetchIngestaRango("movimientos_caja") : FP.caja,
+        arSelectAll("lf_nave_ops", "codigo,fecha_op,fecha_acred,medio_cobro,medio_pago,bruto,comision,iva_comision,sirtac,neto,estado,archivo,cargado_at"),
+        arSelectAll("lf_galicia_movs", "clave,fecha,descripcion,importe,operacion,tipo_mov,archivo,orden,cargado_at"),
+        (typeof mpCargar==="function" ? mpCargar(!!force).catch(()=>null) : null)
+      ]);
+      FP.caja = caja; FP.nave = nave||[]; FP.gal = gal||[]; FP.modelo = null;
+    })();
+    try{ await FP.loading; } finally { FP.loading = null; }
+  }
+
+  /* ---------- modelo: movimientos de caja de ATC con fecha/hora y turnos ---------- */
+  const CONC = {
+    "ingreso - apertura de caja":"apertura", "retiro - cierre de caja":"cierre", "retiro a caja mayor":"retiroCM",
+    "retiro de dinero":"retiroDin", "devolución de seña/adelanto":"devol", "devolucion de seña/adelanto":"devol",
+    "redondeo de caja":"redondeo", "regularizador de mov. por error":"regul", "ingreso":"ingreso"
+  };
+  function modelo(){
+    if(FP.modelo) return FP.modelo;
+    const C = FP.caja; if(!C) return null;
+    const H = C.header, iC = vFindColIndex(H,["Concepto"]), iU = vFindColIndex(H,["Usuario"]), iF = vFindColIndex(H,["Fecha de movimiento"]),
+      iH = vFindColIndex(H,["Hora de movimiento"]), iM = vFindColIndex(H,["Método de pago","Metodo de pago"]), iI = vFindColIndex(H,["Ingresos"]),
+      iE = vFindColIndex(H,["Egresos"]), iJ = vFindColIndex(H,["Jugador"]), iN = vFindColIndex(H,["Notas"]);
+    const movs = [];
+    C.rows.forEach((r, k)=>{
+      const dt = cmCombineFechaHora(r[iF], r[iH]), jor = vJornadaFecha(r[iF], r[iH]); if(!dt || !jor) return;
+      const v = num(r[iI]) + num(r[iE]); const concepto = String(r[iC]||"").trim();
+      const metodo = String(r[iM]||"").trim(), ml = norm(metodo);
+      const cuenta = /efectivo/.test(ml) ? "efectivo" : /^cheque$|qr/.test(ml) ? "qr" : /transfer/.test(ml) ? "transf" : /mercado/.test(ml) ? "mp"
+        : /d[eé]bito|posnet/.test(ml) ? "posnet" : /cr[eé]dito/.test(ml) ? "credito" : "otro";
+      const txt = i=> i===-1 || r[i]==null || r[i]==="-" ? "" : String(r[i]).trim();
+      movs.push({ k, dt, ts:dt.getTime(), jor:vToISODate(jor), v, concepto, tipo:CONC[norm(concepto)] || (v<0 && /^retiro/i.test(concepto) ? "retiroDin" : "cobro"),
+        cuenta, metodo, usuario:txt(iU), jugador:txt(iJ), nota:txt(iN) });
+    });
+    movs.sort((a,b)=>a.ts-b.ts || a.k-b.k);
+    // eventos de caja (efectivo): aperturas y cierres, con la corrección de ráfagas de Caja Mayor
+    const ev = movs.filter(m=>m.cuenta==="efectivo" && (m.tipo==="apertura" || m.tipo==="cierre" || m.tipo==="retiroCM"));
+    const MIN = (typeof CM_RAFAGA_MIN!=="undefined" ? CM_RAFAGA_MIN : 30)*60000, limpio = [], anulados = new Set();
+    for(let i=0;i<ev.length;){
+      if(ev[i].tipo==="retiroCM"){ i++; continue; }
+      let j = i; while(j+1<ev.length && ev[j+1].tipo!=="retiroCM" && ev[j+1].ts-ev[j].ts<=MIN) j++;
+      const R = ev.slice(i,j+1), ci = R.filter(e=>e.tipo==="cierre"), ap = R.filter(e=>e.tipo==="apertura");
+      if(R.length>1 && (ci.length>1 || ap.length>1)){
+        const cU = ci[ci.length-1]||null; let aU = ap[ap.length-1]||null; if(cU && aU && aU.ts<cU.ts) aU = null;
+        R.forEach(e=>{ if(e!==cU && e!==aU) anulados.add(e); });
+      }
+      i = j+1;
+    }
+    ev.forEach(e=>{ if(e.tipo!=="retiroCM" && !anulados.has(e)) limpio.push(e); });
+    const turnos = []; let cur = null;
+    limpio.forEach(e=>{
+      if(e.tipo==="apertura"){ cur = { ap:e, ci:null, jor:e.jor, ini:e.ts, fin:null, usuario:e.usuario }; turnos.push(cur); }
+      else if(e.tipo==="cierre"){ if(cur && !cur.ci){ cur.ci = e; cur.fin = e.ts; cur = null; } else { turnos.push({ ap:null, ci:e, jor:e.jor, ini:null, fin:e.ts, usuario:e.usuario }); cur = null; } }
+    });
+    // etiquetas TM / TT por jornada
+    const porJ = {}; turnos.forEach(t=>{ (porJ[t.jor] = porJ[t.jor]||[]).push(t); });
+    Object.values(porJ).forEach(L=>L.forEach((t,i)=>{ t.lbl = i===0 ? "TM" : i===1 ? "TT" : "T"+(i+1); t.nombre = i===0 ? "Turno mañana" : i===1 ? "Turno tarde" : "Turno "+(i+1); t.id = t.jor+"|"+t.lbl; }));
+    // cada movimiento a su turno (dentro de la ventana apertura–cierre; si no, el más cercano de la jornada)
+    const asignar = (ts, jor)=>{
+      let best = null, bd = Infinity;
+      for(const t of (porJ[jor]||[])){
+        const a = t.ini ?? -Infinity, b = t.fin ?? Infinity;
+        if(ts>=a && ts<=b) return { t, fuera:false };
+        const d = ts<a ? a-ts : ts-b; if(d<bd){ bd = d; best = t; }
+      }
+      return best ? { t:best, fuera:true } : null;
+    };
+    movs.forEach(m=>{ const x = asignar(m.ts, m.jor); m.turno = x ? x.t : null; m.fuera = x ? x.fuera : true; m.anulado = anulados.has(m); });
+    FP.modelo = { movs, turnos, porJ, asignar };
+    return FP.modelo;
+  }
+
+  /* ---------- efectivo ---------- */
+  function efectivo(D, H){
+    const M = modelo(), T = M.turnos.filter(t=>t.jor>=D && t.jor<=H);
+    const filas = T.map(t=>{
+      const L = M.movs.filter(m=>m.turno===t && m.cuenta==="efectivo");
+      const s = k=>L.filter(m=>m.tipo===k && !m.anulado).reduce((a,m)=>a+m.v,0);
+      const corr = L.filter(m=>m.anulado);
+      const o = { t, ap:t.ap?t.ap.v:null, ci:t.ci?-t.ci.v:null, cobros:s("cobro"), devol:s("devol"), retCM:s("retiroCM"), retDin:s("retiroDin"),
+        redondeo:s("redondeo"), regul:s("regul"), ingreso:s("ingreso"), corrNeto:corr.reduce((a,m)=>a+m.v,0), corr,
+        retiros:L.filter(m=>(m.tipo==="retiroCM"||m.tipo==="retiroDin") && !m.anulado), ajustes:L.filter(m=>["redondeo","regul","ingreso"].includes(m.tipo)),
+        fuera:L.filter(m=>m.fuera && !["apertura","cierre"].includes(m.tipo)) };
+      o.ajustesTot = o.redondeo + o.regul + o.ingreso;
+      o.percibido = (o.ci!=null && o.ap!=null) ? o.ci - o.ap - (o.retCM + o.retDin) : null;     // final − inicial + retiros
+      o.atc = o.cobros + o.devol;                                                                    // lo que ATC registró como cobro en efectivo
+      o.control = (o.ap!=null && o.ci!=null) ? o.ap + o.cobros + o.devol + o.retCM + o.retDin + o.ajustesTot + o.corrNeto - o.ci : null;
+      return o;
+    });
+    // continuidad: el cierre de un turno es la apertura del siguiente
+    filas.forEach((f,i)=>{ const idx = M.turnos.indexOf(f.t), sig = M.turnos[idx+1];
+      if(sig && sig.ap && f.ci!=null){ f.sig = sig; f.cont = sig.ap.v - f.ci; } });
+    const R = { filas, inicial:filas.length && filas[0].ap!=null ? filas[0].ap : null, final:filas.length && filas[filas.length-1].ci!=null ? filas[filas.length-1].ci : null };
+    R.retCM = filas.reduce((a,f)=>a+f.retCM,0); R.retDin = filas.reduce((a,f)=>a+f.retDin,0);
+    R.percibido = (R.inicial!=null && R.final!=null) ? R.final - R.inicial - (R.retCM + R.retDin) : null;
+    R.atc = filas.reduce((a,f)=>a+f.atc,0); R.ajustes = filas.reduce((a,f)=>a+f.ajustesTot,0);
+    R.cont = filas.slice(0,-1).reduce((a,f)=>a+(f.cont||0),0);
+    R.malCierre = filas.filter(f=>f.control!=null && !near0(f.control));
+    R.saltos = filas.slice(0,-1).filter(f=>f.cont!=null && !near0(f.cont));
+    return R;
+  }
+
+  /* ---------- emparejamiento genérico ATC ↔ plataforma ----------
+     En ATC los cobros se cargan muchas veces tarde (al cerrar la mesa o el turno) y a veces por partes:
+     1) mismo monto y hora cercana (±20 min); 2) mismo monto en el mismo turno (o ±6 h), el más cercano;
+     3) un cobro de la plataforma = 2 a 6 renglones de ATC del mismo turno que suman lo mismo (o al revés). */
+  function subconjunto(target, cand, maxK){
+    const C = cand.slice(0,18), sol = [];
+    const dfs = (i, rest)=>{
+      if(Math.abs(rest)<0.5) return sol.length>=2;
+      if(sol.length>=maxK || rest<0) return false;
+      for(let j=i;j<C.length;j++){ if(C[j].v>rest+0.5) continue; sol.push(C[j]); if(dfs(j+1, rest-C[j].v)) return true; sol.pop(); }
+      return false;
+    };
+    return dfs(0, target) ? sol.slice() : null;
+  }
+  function emparejar(A, B, op){
+    op = Object.assign({ cerca:20*60000, lejos:6*3600e3, maxK:6 }, op||{});
+    A.forEach(a=>{ a.par = null; }); B.forEach(b=>{ b.par = null; });
+    const mismoT = (x,y)=> x.turno && x.turno===y.turno;
+    const unir = (u, L)=>{ u.par = L; L.forEach(m=>m.par=[u]); };
+    // ok(a,b): la condición de cercanía de cada pasada
+    const uno = ok=> B.slice().sort((x,y)=>x.ts-y.ts).forEach(b=>{
+      if(b.par) return; let best = null, bd = Infinity;
+      A.forEach(a=>{ if(a.par || Math.abs(a.v-b.v)>=0.5 || !ok(a,b)) return; const d = Math.abs(a.ts-b.ts); if(d<bd){ bd = d; best = a; } });
+      if(best) unir(b,[best]);
+    });
+    const grupos = (unos, muchos, ok)=> unos.forEach(u=>{
+      if(u.par || !(u.v>0)) return;
+      const cand = muchos.filter(m=>!m.par && m.v>0 && m.v<u.v+0.5 && ok(m,u)).sort((x,y)=>Math.abs(x.ts-u.ts)-Math.abs(y.ts-u.ts));
+      const L = subconjunto(u.v, cand, op.maxK); if(L) unir(u, L);
+    });
+    const cerca = (a,b)=>Math.abs(a.ts-b.ts)<=op.cerca, turno = (a,b)=>mismoT(a,b) || cerca(a,b), lejos = (a,b)=>turno(a,b) || Math.abs(a.ts-b.ts)<=op.lejos;
+    // primero todo lo del mismo turno (1 a 1 y por partes) y recién después lo que cruza de turno
+    uno(cerca); uno(turno); grupos(B, A, turno); grupos(A, B, turno);
+    uno(lejos); grupos(B, A, lejos); grupos(A, B, lejos);
+    return { libresA:A.filter(a=>!a.par), libresB:B.filter(b=>!b.par) };
+  }
+
+  // un negativo en ATC (retiro mal cargado, devolución) que anula un cobro sin par del mismo monto y jornada: se compensan entre sí
+  function anularATC(neg, pos){
+    neg.forEach(n=>{ if(n.par) return;
+      const cand = pos.filter(a=>!a.par && a.jor===n.jor && a.v<=-n.v+0.5).sort((x,y)=>Math.abs(x.ts-n.ts)-Math.abs(y.ts-n.ts));
+      const uno = cand.find(a=>Math.abs(a.v+n.v)<0.5), L = uno ? [uno] : subconjunto(-n.v, cand, 4);
+      if(L){ n.par = ["corr"]; n.corr = L; L.forEach(p=>{ p.par = ["corr"]; p.corr = true; }); } });
+  }
+
+  /* ---------- QR · Nave ---------- */
+  const naveTs = s=>{ const d = new Date(String(s).replace(" ","T")); return d.getTime(); };
+  function qr(D, H){
+    const M = modelo(), J = iso=>iso>=D && iso<=H;
+    const A = M.movs.filter(m=>m.cuenta==="qr" && J(m.jor)).map(m=>({ ...m, src:m }));
+    const Apos = A.filter(a=>a.v>0), Aneg = A.filter(a=>a.v<0);
+    const NV = FP.nave.filter(n=>!/rechaz|anul|cancel/i.test(n.estado||"")).map(n=>{ const ts = naveTs(n.fecha_op), d = new Date(ts);
+      const jor = vToISODate(vJornadaFecha(vToISODate(d).split("-").reverse().join("/"), hhmm(d)));
+      return { ts, dt:d, jor, v:Number(n.bruto)||0, n }; }).filter(x=>J(x.jor));
+    const cobertura = FP.nave.length ? FP.nave.reduce((a,n)=>n.fecha_op>a?n.fecha_op:a, "") : null;
+    NV.forEach(x=>{ const t = M.asignar(x.ts, x.jor); x.turno = t ? t.t : null; });
+    emparejar(Apos, NV);
+    anularATC(Aneg, Apos);
+    const r = { libresA:A.filter(a=>!a.par), libresB:NV.filter(b=>!b.par) };
+    const gal = new Map(FP.gal.filter(g=>g.operacion).map(g=>[g.operacion, g]));
+    const costos = NV.reduce((a,x)=>{ a.com += Number(x.n.comision)||0; a.iva += Number(x.n.iva_comision)||0; a.sirtac += Number(x.n.sirtac)||0; a.neto += Number(x.n.neto)||0; return a; }, { com:0, iva:0, sirtac:0, neto:0 });
+    const enBanco = NV.filter(x=>gal.has(String(x.n.codigo))).length;
+    return { A, Aneg, NV, libresA:r.libresA, libresB:r.libresB, costos, enBanco, cobertura,
+      atc:A.reduce((a,x)=>a+x.v,0), plat:NV.reduce((a,x)=>a+x.v,0) };
+  }
+
+  /* ---------- Transferencias · Galicia ---------- */
+  function transf(D, H){
+    const M = modelo(), J = iso=>iso>=D && iso<=H;
+    const A = M.movs.filter(m=>m.cuenta==="transf" && m.v>0 && J(m.jor)).map(m=>({ ...m, src:m }));
+    // hora estimada de cada crédito no-Nave: entre las acreditaciones de Nave vecinas en el extracto
+    const naveT = new Map(FP.nave.map(n=>[String(n.codigo), naveTs(n.fecha_op)]));
+    const porArch = {}; FP.gal.forEach(g=>{ (porArch[g.archivo||""] = porArch[g.archivo||""]||[]).push(g); });
+    const cred = [];
+    Object.values(porArch).forEach(L=>{
+      L.sort((a,b)=>(a.orden||0)-(b.orden||0));
+      L.forEach((g,i)=>{
+        if(g.operacion || !(Number(g.importe)>0)) return;
+        let lo = null, hi = null;
+        for(let k=i-1;k>=0;k--){ const t = L[k].operacion && naveT.get(L[k].operacion); if(t){ lo = t; break; } }
+        for(let k=i+1;k<L.length;k++){ const t = L[k].operacion && naveT.get(L[k].operacion); if(t){ hi = t; break; } }
+        const f0 = arDate(g.fecha).getTime();
+        // el orden del extracto es aproximado (Nave acredita por lotes): la referencia es la acreditación vecina, ±1 día
+        const ref = lo ?? hi;
+        if(ref==null){ lo = f0 - 3*86400e3; hi = f0 + 86400e3 - 1; }        // sin referencias: hasta 3 días antes de la fecha del banco
+        else { const a = lo ?? hi, z = hi ?? lo; lo = a - 86400e3; hi = z + 86400e3; }
+        cred.push({ g, v:Number(g.importe), lo, hi, ts:ref ?? (lo+hi)/2, ref, aprox:true });
+      });
+    });
+    // emparejar: mismo monto, ATC dentro de la ventana estimada (con 30 min de margen)
+    A.forEach(a=>a.par=null); cred.forEach(c=>c.par=null);
+    cred.slice().sort((x,y)=>(x.hi-x.lo)-(y.hi-y.lo)).forEach(c=>{
+      let best = null, bd = Infinity;
+      A.forEach(a=>{ if(a.par || Math.abs(a.v-c.v)>=0.5) return; if(a.ts < c.lo-30*60000 || a.ts > c.hi+30*60000) return; const d = Math.abs(a.ts-c.ts); if(d<bd){ bd = d; best = a; } });
+      if(best){ best.par = [c]; c.par = [best]; c.turno = best.turno; c.jor = best.jor; }
+    });
+    cred.forEach(c=>{ if(c.par) return; const d = new Date(c.ref ?? (c.lo + 60000)); const jor = vToISODate(vJornadaFecha(vToISODate(d).split("-").reverse().join("/"), hhmm(d))); c.jor = jor; const t = M.asignar(d.getTime(), jor); c.turno = t ? t.t : null; });
+    const C = cred.filter(c=>J(c.jor));
+    const fechasBanco = [...new Set(FP.gal.map(g=>g.fecha))].sort();
+    return { A, C, libresA:A.filter(a=>!a.par), libresB:C.filter(c=>!c.par), fechasBanco,
+      atc:A.reduce((a,x)=>a+x.v,0), plat:C.reduce((a,x)=>a+x.v,0) };
+  }
+
+  /* ---------- Mercado Pago ---------- */
+  function mp(D, H){
+    const M = modelo(), J = iso=>iso>=D && iso<=H;
+    const A = M.movs.filter(m=>m.cuenta==="mp" && J(m.jor)).map(m=>({ ...m, src:m }));
+    const S = ((window.mpState && mpState.setl) || []).map(s=>{ const ts = Date.parse(s.transaction_date), d = new Date(ts);
+      const jor = vToISODate(vJornadaFecha(vToISODate(d).split("-").reverse().join("/"), hhmm(d)));
+      return { ts, dt:d, jor, v:Number(s.transaction_amount)||0, s }; })
+      .filter(x=>J(x.jor) && (x.s.transaction_type==="REFUND" || (x.s.transaction_type==="SETTLEMENT" && x.v>0 && x.s.payment_method_type && x.s.payment_method_type!=="bank_transfer")));
+    S.forEach(x=>{ const t = M.asignar(x.ts, x.jor); x.turno = t ? t.t : null; });
+    const pos = emparejar(A.filter(a=>a.v>0), S.filter(s=>s.v>0));
+    const neg = emparejar(A.filter(a=>a.v<0).map(a=>Object.assign(a,{v:-a.v, neg:true})), S.filter(s=>s.v<0).map(s=>Object.assign(s,{v:-s.v, neg:true})), { lejos:48*3600e3 });
+    A.forEach(a=>{ if(a.neg) a.v = -a.v; }); S.forEach(s=>{ if(s.neg) s.v = -s.v; });
+    anularATC(A.filter(a=>a.v<0), A.filter(a=>a.v>0));
+    // devolución cargada en ATC cuyo reintegro en Mercado Pago cayó en otra jornada (fuera del período)
+    const refs = ((window.mpState && mpState.setl) || []).filter(s=>s.transaction_type==="REFUND"), usados = new Set();
+    A.filter(a=>a.v<0 && !a.par).forEach(a=>{
+      const r = refs.find(s=>!usados.has(s) && Math.abs(Number(s.transaction_amount)-a.v)<0.5 && Math.abs(Date.parse(s.transaction_date)-a.ts)<=72*3600e3 && !S.some(x=>x.s===s));
+      if(r){ usados.add(r); a.mpFuera = new Date(Date.parse(r.transaction_date)); }
+    });
+    const cob = (window.mpState && mpState.setl && mpState.setl.length) ? mpState.setl.reduce((a,s)=>s.transaction_date>a?s.transaction_date:a, "") : null;
+    return { A, S, libresA:A.filter(a=>!a.par), libresB:S.filter(s=>!s.par), cobertura:cob,
+      atc:A.reduce((a,x)=>a+x.v,0), plat:S.reduce((a,x)=>a+x.v,0) };
+  }
+
+  /* ---------- posnet / tarjetas (pendiente de integración) ---------- */
+  function tarjetas(D, H){
+    const M = modelo(), J = iso=>iso>=D && iso<=H;
+    const A = M.movs.filter(m=>(m.cuenta==="posnet" || m.cuenta==="credito") && J(m.jor));
+    return { A, atc:A.reduce((a,x)=>a+x.v,0), deb:A.filter(a=>a.cuenta==="posnet").reduce((a,x)=>a+x.v,0), cre:A.filter(a=>a.cuenta==="credito").reduce((a,x)=>a+x.v,0) };
+  }
+
+  /* ---------- carga de archivos (Nave / Galicia) ---------- */
+  async function sha(s){ const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("").slice(0,24); }
+  function leerHoja(file){
+    return new Promise((res, rej)=>{ const fr = new FileReader();
+      fr.onload = e=>{ try{ const wb = XLSX.read(new Uint8Array(e.target.result), { type:"array", cellDates:true }); const ws = wb.Sheets[wb.SheetNames[0]];
+        res(XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null })); }catch(err){ rej(err); } };
+      fr.onerror = ()=>rej(new Error("No se pudo leer el archivo.")); fr.readAsArrayBuffer(file); });
+  }
+  const quien = ()=> (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : null;
+  async function subirNave(raw, nombre){
+    const hi = raw.findIndex(r=>r && r.some(c=>norm(c)==="código de operación" || norm(c)==="codigo de operacion"));
+    if(hi<0) throw new Error("no encontré la columna “Código de operación”");
+    const H = raw[hi].map(norm), ix = (...n)=>H.findIndex(h=>n.includes(h));
+    const iF = ix("fecha de operación","fecha de operacion"), iA = ix("fecha de acreditación","fecha de acreditacion"), iCod = ix("código de operación","codigo de operacion"),
+      iL = ix("local"), iMC = ix("medio de cobro"), iMP = ix("medio de pago"), iB = ix("monto bruto"), iCo = ix("comisión","comision"), iIva = ix("iva comisión","iva comision"),
+      iS = ix("retención iibb sirtac","retencion iibb sirtac"), iN = ix("monto neto"), iE = ix("estado"), iX = ix("id externo de pago");
+    const dmy = v=>{ if(v instanceof Date) return v; const m = String(v||"").trim().match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/); return m ? { y:m[3], mo:m[2], d:m[1], h:m[4]||"00", mi:m[5]||"00" } : null; };
+    const filas = [];
+    raw.slice(hi+1).forEach(r=>{
+      if(!r || !r[iCod] || norm(r[0])==="total") return;
+      const f = dmy(r[iF]); if(!f || f instanceof Date) return;
+      const a = dmy(r[iA]);
+      filas.push({ codigo:String(r[iCod]).trim(), fecha_op:`${f.y}-${f.mo}-${f.d} ${pad(f.h)}:${f.mi}:00`, fecha_acred:a && !(a instanceof Date) ? `${a.y}-${a.mo}-${a.d}` : null,
+        local:iL>=0 ? String(r[iL]||"").trim() : null, medio_cobro:iMC>=0 ? String(r[iMC]||"").trim() : null, medio_pago:iMP>=0 ? String(r[iMP]||"").trim() : null,
+        bruto:num(r[iB]), comision:num(r[iCo]), iva_comision:num(r[iIva]), sirtac:num(r[iS]), neto:num(r[iN]), estado:iE>=0 ? String(r[iE]||"").trim() : null,
+        id_externo:iX>=0 ? String(r[iX]||"").trim() : null, archivo:nombre, cargado_por:quien(), cargado_at:new Date().toISOString() });
+    });
+    if(!filas.length) throw new Error("el informe de Nave no tiene operaciones");
+    for(let i=0;i<filas.length;i+=500){ const { error } = await sb.from("lf_nave_ops").upsert(filas.slice(i,i+500)); if(error) throw new Error(error.message); }
+    return { n:filas.length, desde:filas.reduce((a,f)=>f.fecha_op<a?f.fecha_op:a, "9"), hasta:filas.reduce((a,f)=>f.fecha_op>a?f.fecha_op:a, "") };
+  }
+  async function subirGalicia(raw, nombre){
+    const H = (raw[0]||[]).map(norm), ix = (...n)=>H.findIndex(h=>n.includes(h));
+    const iF = ix("fecha"), iD = ix("descripción","descripcion"), iCr = ix("créditos","creditos"), iDb = ix("débitos","debitos"), iT = ix("número de terminal","numero de terminal"),
+      iCp = ix("número de comprobante","numero de comprobante"), iL1 = ix("leyendas adicionales 1"), iL2 = ix("leyendas adicionales 2"), iL3 = ix("leyendas adicionales 3"), iL4 = ix("leyendas adicionales 4"), iTM = ix("tipo de movimiento");
+    if(iF<0 || iD<0 || (iCr<0 && iDb<0)) throw new Error("no es un extracto del Galicia (faltan Fecha / Descripción / Créditos)");
+    const filas = [], vistos = new Map();
+    for(let k=1;k<raw.length;k++){
+      const r = raw[k]; if(!r || r[iF]==null) continue;
+      const f = vParseFlexDate(r[iF]); if(!f) continue;
+      const fecha = vToISODate(f), desc = String(r[iD]||"").trim(), imp = (iCr>=0 ? num(r[iCr]) : 0) - (iDb>=0 ? Math.abs(num(r[iDb])) : 0);
+      const ley = String(r[iL1]||""); const op = /operaci[oó]n\s+([A-Z0-9]+)/i.exec(ley); const esNave = /^nave/i.test(desc) && op;
+      let clave;
+      if(esNave) clave = "nave:"+op[1];
+      else { const base = await sha([fecha, desc, imp, r[iT], r[iCp], r[iL1], r[iL2], r[iL3], r[iL4]].map(x=>x==null?"":String(x)).join("|"));
+        const n = (vistos.get(base)||0) + 1; vistos.set(base, n); clave = "h:"+base+"#"+n; }
+      filas.push({ clave, fecha, descripcion:desc, importe:imp, operacion:esNave ? op[1] : null, tipo_mov:iTM>=0 ? String(r[iTM]||"").trim() : null,
+        archivo:nombre, orden:k, cargado_por:quien(), cargado_at:new Date().toISOString() });
+    }
+    if(!filas.length) throw new Error("el extracto no tiene movimientos");
+    for(let i=0;i<filas.length;i+=500){ const { error } = await sb.from("lf_galicia_movs").upsert(filas.slice(i,i+500)); if(error) throw new Error(error.message); }
+    return { n:filas.length, nave:filas.filter(f=>f.operacion).length, otros:filas.filter(f=>!f.operacion).length,
+      desde:filas.reduce((a,f)=>f.fecha<a?f.fecha:a, "9"), hasta:filas.reduce((a,f)=>f.fecha>a?f.fecha:a, "") };
+  }
+  window.fpSubir = async function(files){
+    const out = [];
+    for(const file of [...files]){
+      try{
+        const raw = await leerHoja(file);
+        const txt = raw.slice(0,30).map(r=>(r||[]).map(c=>c==null?"":String(c)).join(" ")).join(" ").toLowerCase();
+        // nombre de archivo propio (con fecha) para ubicar el orden del extracto
+        const nombre = file.name + " · " + new Date().toISOString().slice(0,16);
+        if(/informe de detalles|código de operación|codigo de operacion/.test(txt)){ const r = await subirNave(raw, nombre); out.push(`Nave: ${r.n} operaciones (${r.desde.slice(8,10)}/${r.desde.slice(5,7)} al ${r.hasta.slice(8,10)}/${r.hasta.slice(5,7)})`); }
+        else if(/descripci[oó]n/.test(txt) && /cr[eé]ditos|d[eé]bitos/.test(txt)){ const r = await subirGalicia(raw, nombre); out.push(`Galicia: ${r.n} movimientos (${r.nave} de Nave, ${r.otros} otros)`); }
+        else throw new Error("no lo reconozco como informe de Nave ni como extracto del Galicia");
+      }catch(e){ showToast(`${file.name}: ${e.message}`, "warn"); }
+    }
+    if(out.length){ showToast("Cargado · " + out.join(" · ")); await cargar(true); fpRender(); }
+  };
+  function wireDrop(){
+    const z = document.getElementById("fpDrop"); if(!z || z.dataset.w) return; z.dataset.w = "1";
+    const inp = document.getElementById("fpFile");
+    z.addEventListener("click", ()=>inp.click());
+    inp.addEventListener("change", ()=>{ if(inp.files.length) fpSubir(inp.files); inp.value = ""; });
+    z.addEventListener("dragover", e=>{ e.preventDefault(); z.classList.add("over"); });
+    z.addEventListener("dragleave", ()=>z.classList.remove("over"));
+    z.addEventListener("drop", e=>{ e.preventDefault(); z.classList.remove("over"); if(e.dataTransfer.files.length) fpSubir(e.dataTransfer.files); });
+  }
+
+  /* ---------- render ---------- */
+  window.fpToggle = function(id){ if(FP.abiertos.has(id)) FP.abiertos.delete(id); else FP.abiertos.add(id); fpRender(true); };
+  window.fpSoloDif = function(){ FP.soloDif = !FP.soloDif; fpRender(true); };
+  window.fpIr = function(id){ const el = document.getElementById(id); if(el) el.scrollIntoView({ behavior:"smooth", block:"start" }); };
+  window.fpOnOpen = async function(force){
+    wireDrop();
+    if(!FP.desde) setPreset("ayer");
+    const body = document.getElementById("fpBody");
+    if(body && (!FP.caja || force)) body.innerHTML = `<div class="mp-load">Leyendo movimientos de caja de ATC, Nave y Galicia…</div>`;
+    try{ await cargar(!!force); }catch(e){ if(body) body.innerHTML = `<div class="ar-warn">No se pudieron leer los datos: ${esc(e.message||e)}</div>`; return; }
+    fpRender();
+  };
+  const st = (d, falta)=> falta ? `<span class="fp-st gray">${falta}</span>` : near0(d) ? `<span class="fp-st ok">Concilia ✓</span>` : `<span class="fp-st ${Math.abs(d)<1000?"warn":"bad"}">Dif. ${sg(d)}</span>`;
+  const li = (txt, v, cls)=>`<div class="fp-li ${cls||""}"><span>${txt}</span><b>${money(v)}</b></div>`;
+  const turnoTxt = t=> t ? `${dLbl(t.jor)} · ${t.lbl}` : "sin turno";
+
+  window.fpRender = function(soloCuerpo){
+    const bar = document.getElementById("fpBar"), body = document.getElementById("fpBody"); if(!body) return;
+    const P = [["ayer","Ayer"],["semana","Última semana"],["mes","Este mes"],["mesAnt","Mes anterior"],["personalizado","Personalizado"]];
+    if(bar && !soloCuerpo) bar.innerHTML = `<div class="mp-pres">${P.map(([k,l])=>`<button type="button" class="${FP.preset===k?"on":""}" onclick="fpPreset('${k}')">${l}</button>`).join("")}</div>
+      ${FP.preset==="personalizado"?`<input type="date" id="fpD" value="${FP.desde||""}" onchange="fpFechas()"><input type="date" id="fpH" value="${FP.hasta||""}" onchange="fpFechas()">`:""}
+      <div class="ar-per" style="margin-left:4px" title="La jornada va de las 05:00 a las 04:59 del día siguiente. Turnos: de cada apertura a su cierre de caja en ATC."><div class="lbl">Jornadas</div><div class="val">${FP.desde===FP.hasta?dLbl(FP.desde):arDMY(FP.desde)+" – "+arDMY(FP.hasta)}</div></div>
+      <button type="button" class="ar-btn-ref" title="Volver a leer los datos" onclick="fpOnOpen(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>`;
+    const M = modelo(); if(!M){ return; }
+    const D = FP.desde, H = FP.hasta;
+    const E = efectivo(D, H), Q = qr(D, H), T = transf(D, H), MP = mp(D, H), TJ = tarjetas(D, H);
+    const turnosP = M.turnos.filter(t=>t.jor>=D && t.jor<=H);
+    // ¿los reportes cubren todo el período? (último movimiento cargado a partir de las 20:00 del último día, o después)
+    const tope = Date.parse(H+"T20:00:00");
+    const navOk = !!(Q.cobertura && naveTs(Q.cobertura) >= tope), galOk = !!(T.fechasBanco.length && T.fechasBanco[T.fechasBanco.length-1] > H);
+    const mpOk = !!(MP.cobertura && Date.parse(MP.cobertura) >= tope);
+    // cobertura de archivos
+    const cov = document.getElementById("fpCov");
+    if(cov) cov.innerHTML = `Nave cargado hasta: <b>${FP.nave.length ? (()=>{ const c = Q.cobertura; return c.slice(8,10)+"/"+c.slice(5,7)+" "+c.slice(11,16); })() : "—"}</b>${Q.cobertura && !navOk?` <span class="w">· falta para el período</span>`:""}<br>
+      Extracto Galicia hasta: <b>${T.fechasBanco.length ? arDMY(T.fechasBanco[T.fechasBanco.length-1]) : "—"}</b>${T.fechasBanco.length && !galOk?` <span class="w">· subí el del día siguiente al período</span>`:""}<br>
+      Mercado Pago (automático) hasta: <b>${MP.cobertura ? arDMY(loc(MP.cobertura)) : "—"}</b>`;
+    function loc(t){ return new Date(Date.parse(t) - 3*3600e3).toISOString().slice(0,10); }
+
+    // tarjetas por cuenta
+    const tot = (E.percibido ?? E.atc) + Q.atc + T.atc + MP.atc + TJ.atc;
+    const acc = `<div class="fp-acc">
+      <div class="a tot"><div class="k">Percibido según ATC</div><div class="v">${money(E.atc + Q.atc + T.atc + MP.atc + TJ.atc)}</div><div class="s">${turnosP.length} turno${turnosP.length===1?"":"s"} · todas las cuentas</div></div>
+      <div class="a" onclick="fpIr('fpEf')"><div class="k"><i style="background:#2FB57C"></i>Efectivo</div><div class="v">${E.percibido==null?"—":money(E.percibido)}</div><div class="s">ATC cobró ${money(E.atc)} en efectivo</div>${E.percibido==null?st(0,"Sin apertura/cierre"):st(E.percibido - E.atc)}</div>
+      <div class="a" onclick="fpIr('fpQr')"><div class="k"><i style="background:#5977D2"></i>QR · Nave</div><div class="v">${money(Q.plat)}</div><div class="s">ATC: ${money(Q.atc)} en "Cheque"</div>${st(Q.plat - Q.atc, !FP.nave.length || !navOk ? "Falta el informe de Nave" : null)}</div>
+      <div class="a" onclick="fpIr('fpTr')"><div class="k"><i style="background:#8A6FD1"></i>Transferencias · Galicia</div><div class="v">${money(T.plat)}</div><div class="s">ATC: ${money(T.atc)}</div>${st(T.plat - T.atc, !galOk ? "Falta el extracto del Galicia" : null)}</div>
+      <div class="a" onclick="fpIr('fpMp')"><div class="k"><i style="background:#009EE3"></i>Mercado Pago</div><div class="v">${money(MP.plat)}</div><div class="s">ATC: ${money(MP.atc)}</div>${st(MP.plat - MP.atc, !mpOk ? "MP todavía no lo informó" : null)}</div>
+      <div class="a" onclick="fpIr('fpTj')"><div class="k"><i style="background:#F2B544"></i>Posnet y crédito</div><div class="v">${money(TJ.atc)}</div><div class="s">débito ${money(TJ.deb)} · crédito ${money(TJ.cre)}</div><span class="fp-st gray">Pendiente de integrar</span></div>
+    </div>`;
+
+    // ===== Efectivo =====
+    const efFilas = E.filas.map(f=>{
+      const id = "ef|"+f.t.id, ab = FP.abiertos.has(id);
+      const ctrl = f.control==null ? `<span class="fp-st gray">incompleto</span>` : near0(f.control) ? `<span class="fp-st ok">✓</span>` : `<span class="fp-st bad">${sg(-f.control)}</span>`;
+      const cont = f.cont==null ? "" : near0(f.cont) ? "" : `<span class="fp-st warn" title="El siguiente turno abrió con otro monto">Pase ${sg(f.cont)}</span>`;
+      const det = ab ? `<tr class="det"><td colspan="11"><div class="fp-det">
+          <div><h4>Retiros del turno</h4>${f.retiros.length ? f.retiros.map(m=>li(`${hhmm(m.dt)} · ${m.tipo==="retiroCM"?"A caja mayor":esc(m.concepto)}${m.usuario?" · "+esc(m.usuario):""}${m.nota?" · “"+esc(m.nota)+"”":""}`, -m.v)).join("") : `<div class="mp-empty">Sin retiros.</div>`}</div>
+          <div><h4>Ajustes y devoluciones</h4>${f.ajustes.concat(M.movs.filter(m=>m.turno===f.t && m.cuenta==="efectivo" && m.tipo==="devol")).map(m=>li(`${hhmm(m.dt)} · ${esc(m.concepto)}${m.nota?" · “"+esc(m.nota)+"”":""}`, m.v, "warn")).join("") || `<div class="mp-empty">Sin ajustes.</div>`}
+            ${f.corr.length?`<h4 style="margin-top:10px">Cierres/aperturas corregidos</h4>${f.corr.map(m=>li(`${hhmm(m.dt)} · ${esc(m.concepto)} · ${esc(m.usuario)}`, m.v, "warn")).join("")}`:""}</div>
+          <div><h4>Control del turno</h4>${li("Apertura", f.ap||0)}${li("+ Cobros en efectivo", f.cobros)}${li("− Devoluciones", f.devol)}${li("− Retiros", f.retCM+f.retDin)}${li("± Ajustes", f.ajustesTot + f.corrNeto)}${li("= Debería cerrar con", (f.ap||0)+f.cobros+f.devol+f.retCM+f.retDin+f.ajustesTot+f.corrNeto)}${li("Cierre declarado", f.ci||0)}
+            ${f.sig?`<div class="${near0(f.cont||0)?"fp-ok":"fp-al"}">${near0(f.cont||0)?"El turno siguiente abrió con el mismo monto ✓":`El turno siguiente (${turnoTxt(f.sig)}) abrió con ${money(f.sig.ap.v)}: diferencia ${sg(f.cont)}.`}</div>`:""}
+            ${f.fuera.length?`<div class="fp-al">${f.fuera.length} movimiento(s) fuera del horario de apertura–cierre, imputados a este turno.</div>`:""}</div>
+        </div></td></tr>` : "";
+      return `<tr class="click ${ab?"open":""}" onclick="fpToggle('${id}')"><td class="tn"><span class="fp-chev">▸</span> <b>${f.t.nombre}</b><small>${esc(f.t.usuario||"")} · ${f.t.ap?hhmm(f.t.ap.dt):"—"} a ${f.t.ci?hhmm(f.t.ci.dt):"—"}</small></td>
+        <td>${f.ap==null?"—":money(f.ap)}</td><td class="pos">${money(f.cobros)}</td><td>${near0(f.devol)?"—":money(f.devol)}</td><td>${near0(f.retCM)?"—":money(-f.retCM)}</td><td>${near0(f.retDin)?"—":money(-f.retDin)}</td>
+        <td>${near0(f.ajustesTot)?"—":sg(f.ajustesTot)}</td><td>${f.ci==null?"—":money(f.ci)}</td><td><b>${f.percibido==null?"—":money(f.percibido)}</b></td><td>${ctrl} ${cont}</td></tr>${det}`;
+    });
+    let lastJ = null; const efRows = E.filas.map((f,i)=>{ const h = f.t.jor!==lastJ ? `<tr class="jd"><td colspan="10">${dLbl(f.t.jor)}</td></tr>` : ""; lastJ = f.t.jor; return h + efFilas[i]; }).join("");
+    const retPorTipo = {}; E.filas.forEach(f=>f.retiros.forEach(m=>{ const k = m.tipo==="retiroCM" ? "A caja mayor" : m.concepto; retPorTipo[k] = (retPorTipo[k]||0) - m.v; }));
+    const efAlert = [];
+    if(E.malCierre.length) efAlert.push(`${E.malCierre.length} turno(s) no cierran: ${E.malCierre.map(f=>turnoTxt(f.t)+" "+sg(-f.control)).join(", ")}.`);
+    if(E.saltos.length) efAlert.push(`Pase de caja con diferencia entre turnos: ${E.saltos.map(f=>turnoTxt(f.t)+" → "+turnoTxt(f.sig)+" "+sg(f.cont)).join(", ")}.`);
+    const redTot = E.filas.reduce((a,f)=>a+f.redondeo,0), regTot = E.filas.reduce((a,f)=>a+f.regul,0), ingTot = E.filas.reduce((a,f)=>a+f.ingreso,0);
+    const efHtml = `<div class="mp-card" id="fpEf"><h3>Efectivo <span class="sub">caja de adición · todo sale de ATC</span></h3>
+      ${E.inicial==null && E.final==null ? `<div class="mp-empty">No hay aperturas ni cierres de caja en el período.</div>` : `
+      <div class="fp-form">
+        <div><span>Saldo inicial</span><b>${E.inicial==null?"—":money(E.inicial)}</b><small>apertura ${E.filas[0]?turnoTxt(E.filas[0].t):""}</small></div>
+        <div><span>Saldo final</span><b>${E.final==null?"—":money(E.final)}</b><small>cierre ${E.filas.length?turnoTxt(E.filas[E.filas.length-1].t):""}</small></div>
+        <div><span>+ Retiros</span><b>${money(-(E.retCM+E.retDin))}</b><small>${Object.entries(retPorTipo).map(([k,v])=>esc(k)+" "+money(v)).join(" · ")||"—"}</small></div>
+        <div><span>= Percibido en efectivo</span><b>${E.percibido==null?"—":money(E.percibido)}</b><small>final − inicial + retiros</small></div>
+        <div><span>Cobros en efectivo (ATC)</span><b>${money(E.atc)}</b><small>${E.percibido==null?"":near0(E.percibido-E.atc)?"coincide ✓":"diferencia "+sg(E.percibido-E.atc)}</small></div>
+      </div>
+      ${E.percibido!=null && !near0(E.percibido-E.atc)?`<div class="fp-al">La diferencia ${sg(E.percibido-E.atc)} entre lo percibido y lo cobrado en ATC se explica por: ${[[redTot,"redondeos de caja"],[regTot,"regularizadores"],[ingTot,"ingresos"],[E.cont,"pases entre turnos con diferencia"]].filter(([v])=>!near0(v)).map(([v,t])=>t+" "+sg(v)).join(", ")||"movimientos sin clasificar"}.</div>`:""}
+      ${efAlert.length?`<div class="fp-al">${efAlert.join("<br>")}</div>`:`<div class="fp-ok">Todos los turnos cierran y cada turno abrió con el cierre del anterior ✓</div>`}
+      <div class="mp-tw"><table class="mp-t fp-t"><thead><tr><th class="l">Turno</th><th>Apertura</th><th>Cobros</th><th>Devoluciones</th><th>Retiro caja mayor</th><th>Otros retiros</th><th>Ajustes</th><th>Cierre</th><th>Percibido</th><th>Control</th></tr></thead>
+      <tbody>${efRows}</tbody>
+      <tfoot><tr><td class="l">Período</td><td>${E.inicial==null?"—":money(E.inicial)}</td><td>${money(E.filas.reduce((a,f)=>a+f.cobros,0))}</td><td>${money(E.filas.reduce((a,f)=>a+f.devol,0))}</td><td>${money(-E.retCM)}</td><td>${money(-E.retDin)}</td><td>${sg(E.ajustes)}</td><td>${E.final==null?"—":money(E.final)}</td><td>${E.percibido==null?"—":money(E.percibido)}</td><td></td></tr></tfoot></table></div>
+      <div class="mp-note">Percibido de cada turno = cierre − apertura + retiros. Ajustes: redondeos de caja (diferencias de arqueo), regularizadores e ingresos. Tocá un turno para ver sus retiros y el control.</div>`}</div>`;
+
+    // ===== tablas por turno para cuentas conciliadas con plataforma =====
+    function porTurno(A, B, cuentaId){
+      const ids = new Map(); const tk = t=>t ? t.id : "—";
+      const add = (t, k, v)=>{ const id = tk(t); if(!ids.has(id)) ids.set(id, { t, a:0, b:0, na:0, nb:0, la:[], lb:[] }); const x = ids.get(id); x[k] += v; };
+      A.forEach(a=>{ add(a.turno, "a", a.v); ids.get(tk(a.turno)).na++; if(!a.par) ids.get(tk(a.turno)).la.push(a); });
+      B.forEach(b=>{ add(b.turno, "b", b.v); ids.get(tk(b.turno)).nb++; if(!b.par) ids.get(tk(b.turno)).lb.push(b); });
+      const L = [...ids.values()].sort((x,y)=>(x.t?x.t.ini||x.t.fin:0)-(y.t?y.t.ini||y.t.fin:0));
+      return L.map(x=>{ const dif = x.b - x.a, id = cuentaId+"|"+tk(x.t), ab = FP.abiertos.has(id), ok = near0(dif) && !x.la.length && !x.lb.length;
+        if(FP.soloDif && ok) return "";
+        return `<tr class="click ${ab?"open":""} ${ok?"":"bad"}" onclick="fpToggle('${id}')"><td class="tn"><span class="fp-chev">▸</span> <b>${x.t?dLbl(x.t.jor)+" · "+x.t.nombre:"Sin turno"}</b><small>${x.t?esc(x.t.usuario||""):""}</small></td>
+          <td>${x.na} · ${money(x.a)}</td><td>${x.nb} · ${money(x.b)}</td><td class="${ok?"z":dif<0?"neg":"pos"}">${ok?"—":sg(dif)}</td><td>${ok?`<span class="fp-st ok">✓</span>`:`<span class="fp-st warn">${x.la.length+x.lb.length} sin par</span>`}</td></tr>
+          ${ab?`<tr class="det"><td colspan="5"><div class="fp-det">
+            <div><h4>En ATC, sin su par en la plataforma</h4>${x.la.length?x.la.map(a=>li(`${hhmm(a.dt)} · ${esc(a.concepto)}${a.jugador?" · "+esc(a.jugador):""}${a.usuario?" · "+esc(a.usuario):""}${a.mpFuera?` · MP la devolvió el ${arDM(vToISODate(a.mpFuera))} ${hhmm(a.mpFuera)} (fuera del período)`:""}`, a.v, "warn")).join(""):`<div class="mp-empty">Nada pendiente.</div>`}</div>
+            <div><h4>En la plataforma, sin su par en ATC</h4>${x.lb.length?x.lb.map(b=>li(b.desc(b), b.v, "warn")).join(""):`<div class="mp-empty">Nada pendiente.</div>`}</div>
+          </div></td></tr>`:""}`; }).join("");
+    }
+    const tabla = (cuentaId, A, B, colA, colB)=>{ const rows = porTurno(A, B, cuentaId);
+      return `<div class="mp-tw"><table class="mp-t fp-t"><thead><tr><th class="l">Turno</th><th>${colA}</th><th>${colB}</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>${rows || `<tr><td colspan="5" class="l"><div class="fp-ok" style="margin:4px 0">Todos los turnos concilian ✓</div></td></tr>`}</tbody></table></div>`; };
+    const sw = `<span class="mp-sw"><button type="button" class="${FP.soloDif?"on":""}" onclick="fpSoloDif()">Sólo diferencias</button><button type="button" class="${FP.soloDif?"":"on"}" onclick="fpSoloDif()">Todos los turnos</button></span>`;
+
+    Q.NV.forEach(x=>{ x.desc = b=>`${hhmm(b.dt)} · ${esc(b.n.medio_pago||"")} · op. ${esc(b.n.codigo)}`; });
+    const qrHtml = `<div class="mp-card" id="fpQr"><h3>QR · Nave <span class="sub">ATC “Cheque” contra el informe de Nave, operación por operación</span>${sw}</h3>
+      ${!FP.nave.length ? `<div class="mp-empty">Todavía no se cargó ningún informe de Nave. Subilo arriba (Nave › Informes › Detalle de operaciones).</div>` : `
+      <div class="ffr-k"><div><span>ATC (Cheque)</span><b>${Q.A.length} · ${money(Q.atc)}</b></div><div><span>Nave (bruto)</span><b>${Q.NV.length} · ${money(Q.plat)}</b></div>
+        <div><span>Costos Nave</span><b>${money(-(Q.costos.com+Q.costos.iva+Q.costos.sirtac))}</b></div><div><span>Neto a acreditar</span><b>${money(Q.costos.neto)}</b></div>
+        <div class="${near0(Q.plat-Q.atc)?"tot":"al"}"><span>Diferencia</span><b>${near0(Q.plat-Q.atc)?"$0 ✓":sg(Q.plat-Q.atc)}</b></div></div>
+      ${!navOk?`<div class="fp-al">El informe de Nave cargado llega hasta ${Q.cobertura?Q.cobertura.slice(8,10)+"/"+Q.cobertura.slice(5,7)+" "+Q.cobertura.slice(11,16):"—"}: subí el que cubra todo el período.</div>`:""}
+      ${Q.Aneg.length?`<div class="fp-al">${Q.Aneg.map(n=>`ATC tiene un “${esc(n.concepto)}” de ${money(n.v)} en “Cheque” (${dLbl(n.jor)} ${hhmm(n.dt)}${n.usuario?" · "+esc(n.usuario):""}${n.nota?" · “"+esc(n.nota)+"”":""})${n.corr?`: anula ${n.corr.length===1?"un cobro":n.corr.length+" cobros"} (${n.corr.map(a=>hhmm(a.dt)+" "+money(a.v)).join(" + ")}) que no tienen operación en Nave.`:": no encontré el cobro que corrige."}`).join("<br>")}</div>`:""}
+      ${tabla("qr", Q.A, Q.NV, "ATC", "Nave")}
+      <div class="mp-note">Se empareja cada operación de Nave con el cobro de ATC del mismo monto más cercano en hora (en ATC muchas veces se carga al cerrar la mesa), o con 2 a 6 renglones de ATC del mismo turno que sumen lo mismo (un pago que en ATC se cargó por partes, o al revés). Comisión ${money(-Q.costos.com)} + IVA ${money(-Q.costos.iva)} + SIRTAC ${money(-Q.costos.sirtac)}.${FP.gal.length?` Acreditadas en el Galicia: ${Q.enBanco} de ${Q.NV.length}.`:""}</div>`}</div>`;
+
+    T.C.forEach(c=>{ c.desc = b=>`${esc(b.g.descripcion)} · extracto ${arDMY(b.g.fecha)}${b.ref?" · junto a cobros de Nave de las "+hhmm(new Date(b.ref)):""}`; });
+    const trHtml = `<div class="mp-card" id="fpTr"><h3>Transferencias · Banco Galicia <span class="sub">ATC “Transferencia” contra los créditos del extracto que no son de Nave</span>${sw}</h3>
+      ${!FP.gal.length ? `<div class="mp-empty">Todavía no se cargó ningún extracto del Galicia. Subilo arriba (Office Banking › Cuentas › Movimientos › Descargar).</div>` : `
+      <div class="ffr-k"><div><span>ATC (Transferencia)</span><b>${T.A.length} · ${money(T.atc)}</b></div><div><span>Banco (créditos no Nave)</span><b>${T.C.length} · ${money(T.plat)}</b></div>
+        <div class="${near0(T.plat-T.atc)?"tot":"al"}"><span>Diferencia</span><b>${near0(T.plat-T.atc)?"$0 ✓":sg(T.plat-T.atc)}</b></div></div>
+      ${!galOk?`<div class="fp-al">El extracto cargado llega hasta el ${T.fechasBanco.length?arDMY(T.fechasBanco[T.fechasBanco.length-1]):"—"}. Las transferencias del último día suelen verse al día siguiente: subí el extracto que cubra hasta el ${arDMY(arAddDays(H,1))}.</div>`:""}
+      ${tabla("tr", T.A, T.C, "ATC", "Banco")}
+      <div class="mp-note">El extracto no trae hora: cada transferencia se ubica por las acreditaciones de Nave que tiene al lado (que sí tienen hora en el informe de Nave) y se empareja con la transferencia de ATC del mismo monto en ese rango (±1 día). No se guardan nombres, CUIT ni CBU de quien transfiere.</div>`}</div>`;
+
+    MP.S.forEach(s=>{ s.desc = b=>`${hhmm(b.dt)} · ${b.s.transaction_type==="REFUND"?"devolución":"cobro"} · ${esc(b.s.payment_method_type||"")}`; });
+    const mpHtml = `<div class="mp-card" id="fpMp"><h3>Mercado Pago <span class="sub">ATC contra “Todas las transacciones” de la cuenta (automático)</span>${sw}</h3>
+      <div class="ffr-k"><div><span>ATC</span><b>${MP.A.length} · ${money(MP.atc)}</b></div><div><span>Mercado Pago</span><b>${MP.S.length} · ${money(MP.plat)}</b></div>
+        <div class="${near0(MP.plat-MP.atc)?"tot":"al"}"><span>Diferencia</span><b>${near0(MP.plat-MP.atc)?"$0 ✓":sg(MP.plat-MP.atc)}</b></div></div>
+      ${!mpOk?`<div class="fp-al">Mercado Pago informa con un día de demora: los datos llegan hasta el ${MP.cobertura?arDMY(loc(MP.cobertura)):"—"}.</div>`:""}
+      ${tabla("mp", MP.A, MP.S, "ATC", "Mercado Pago")}
+      <div class="mp-note">Saldo, comisiones e impuestos de la cuenta: Ventas › Mercado Pago.</div></div>`;
+
+    const tjT = {}; TJ.A.forEach(a=>{ const k = a.turno ? a.turno.id : "—"; (tjT[k] = tjT[k] || { t:a.turno, deb:0, cre:0, n:0 }); tjT[k][a.cuenta==="posnet"?"deb":"cre"] += a.v; tjT[k].n++; });
+    const tjHtml = `<div class="mp-card" id="fpTj"><h3>Posnet y crédito <span class="sub">lo que registró ATC · se concilia cuando integremos los datos del Posnet</span></h3>
+      ${TJ.A.length?`<div class="mp-tw"><table class="mp-t fp-t"><thead><tr><th class="l">Turno</th><th>Débito (Posnet)</th><th>Crédito</th><th>Cobros</th></tr></thead><tbody>
+        ${Object.values(tjT).sort((x,y)=>(x.t?x.t.ini||0:0)-(y.t?y.t.ini||0:0)).map(x=>`<tr><td class="tn"><b>${x.t?dLbl(x.t.jor)+" · "+x.t.nombre:"Sin turno"}</b></td><td>${money(x.deb)}</td><td>${money(x.cre)}</td><td>${x.n}</td></tr>`).join("")}
+        </tbody><tfoot><tr><td class="l">Período</td><td>${money(TJ.deb)}</td><td>${money(TJ.cre)}</td><td>${TJ.A.length}</td></tr></tfoot></table></div>`:`<div class="mp-empty">Sin cobros con tarjeta en el período.</div>`}</div>`;
+
+    body.innerHTML = acc + efHtml + qrHtml + trHtml + mpHtml + tjHtml;
   };
 })();
 </script>
