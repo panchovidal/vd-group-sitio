@@ -1990,6 +1990,7 @@
   .ar-er-subs{display:none;margin:2px 0 6px 34px;border-left:2px solid #EEF0F7;}
   .ar-er-item.open .ar-er-subs{display:block;}
   .ar-er-sub{grid-template-columns:minmax(0,1fr) 78px 138px;padding:5px 6px 5px 14px;font-size:12.5px;color:var(--text-2);}
+  .ar-er-sub .nm small{display:block;font-size:11px;color:var(--text-3);font-weight:600;margin-top:1px;line-height:1.4;}
   .ar-er-sub .mt{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;}
   .ar-er-util{margin-top:10px;padding:14px 6px;border-radius:12px;background:linear-gradient(90deg,color-mix(in srgb, #2E9E7E 10%, #fff),#fff);border:1px solid color-mix(in srgb, #2E9E7E 25%, var(--border));}
   .ar-er-util .nm{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--navy);}
@@ -11521,7 +11522,25 @@ function arRenderER(el, c, expandAll){
       </div>${subHtml}</div>`;
   };
   const ventasRows = vGrupos.map(g=>row("v:"+g.name, g.name, g.total, { subs:[...g.subs.entries()].sort((a,b)=>b[1]-a[1]) })).join("");
-  const gastosRows = gCats.map(g=>row("g:"+g.name, g.name, g.total, { gasto:true, hint:(typeof arHintGasto==="function"?arHintGasto(g):""), subs:[...g.subs.entries()].sort((a,b)=>b[1]-a[1]) })).join("")
+  /* 09/12/2026 — CMV por unidad de negocio (pedido de Pancho): el costo de la mercadería se contrasta con las ventas
+     de SU unidad, no con el total. "Accesorios y otros" ↔ Complementos de pádel; todo lo demás ↔ Bar / Cafetería. */
+  const vUnidad = re=>vGrupos.filter(g=>re.test(String(g.name||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase())).reduce((a,g)=>a+g.total,0);
+  const cmvRow = g=>{
+    const U = [
+      { k:"bar", name:"Bar / Cafetería", re:/bar|cafeter/, vtas:0, monto:0, rubros:[] },
+      { k:"comp", name:"Complementos de pádel", re:/complement/, vtas:0, monto:0, rubros:[] } ];
+    U.forEach(u=>u.vtas = vUnidad(u.re));
+    [...g.subs.entries()].sort((a,b)=>b[1]-a[1]).forEach(([rb,v])=>{ const u = /accesorio/i.test(rb) ? U[1] : U[0]; u.monto += v; u.rubros.push(rb); });
+    const key = "g:"+g.name, open = expandAll || arState.open.has(key), vt = U[0].vtas + U[1].vtas;
+    const subs = U.filter(u=>Math.abs(u.monto)>0.004 || u.vtas).map(u=>`<div class="ar-er-sub"><span class="nm">${arEsc(u.name)}<small>${u.rubros.length?arEsc(u.rubros.join(", "))+" · ":""}ventas ${arMoney(u.vtas)} · margen bruto ${arMoney(u.vtas-u.monto)}${u.vtas?" ("+arPct(u.vtas-u.monto, u.vtas)+")":""}</small></span><span class="pc" title="% sobre las ventas de ${arEsc(u.name)}">${u.vtas?arPct(u.monto, u.vtas):"—"}</span><span class="mt">${arParen(u.monto)}</span></div>`).join("");
+    const hint = (typeof arHintGasto==="function"?arHintGasto(g):"");
+    return `<div class="ar-er-item${open?" open":""} exp" data-key="${arEsc(key)}">
+      <div class="ar-er-row"${expandAll?"":` onclick="arToggleER(this)"`}>
+        <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span>
+        <span class="nm">${arEsc(g.name)}<small>${hint?arEsc(hint)+" · ":""}% sobre las ventas de Bar / Cafetería y Complementos de pádel (${arMoney(vt)})</small></span><span class="pc" title="% sobre las ventas de Bar / Cafetería y Complementos de pádel">${vt?arPct(g.total, vt):"—"}</span><span class="mt">${arParen(g.total)}</span>
+      </div><div class="ar-er-subs">${subs}</div></div>`;
+  };
+  const gastosRows = gCats.map(g=>g.cmv ? cmvRow(g) : row("g:"+g.name, g.name, g.total, { gasto:true, hint:(typeof arHintGasto==="function"?arHintGasto(g):""), subs:[...g.subs.entries()].sort((a,b)=>b[1]-a[1]) })).join("")
     || `<div class="ar-er-empty">${arState.gastosErr ? arEsc(arState.gastosErr) : "Sin órdenes de pago imputadas al período."}</div>`;
   const sinLiq = arMesesSinLiquidar(c.desde, c.hasta);
   const avisoLiq = sinLiq.length ? `<div class="ar-warn">Sueldos sin liquidar: <b>${sinLiq.map(arMesNombre).join(", ")}</b>. Para ${sinLiq.length>1?"esos meses":"ese mes"} los gastos de personal solo incluyen adelantos y pagos sueltos; el sueldo se suma cuando se liquide (se imputa al mes liquidado).</div>` : "";
@@ -26716,7 +26735,7 @@ async function lfQuitarProveedorIns(id){
       if(c2.cmv){
         const subs = [...c2.subs.entries()].sort((a,b)=>b[1]-a[1]);
         return `<div class="ar-gv-tw"><table class="ar-gv-t"><thead><tr><th class="l">Rubro del insumo</th><th>Costo de lo vendido</th><th>% de la categoría</th></tr></thead><tbody>${subs.map(([k,v])=>`<tr><td class="l">${arEsc(k)}</td><td><b>${arMoney(v)}</b></td><td>${arPct(v, c2.total)}</td></tr>`).join("")}</tbody></table></div>
-          ${(()=>{ const F = (det.get(c2.name)||[]).filter(x=>x.stock>0.5).sort((a,b)=>String(b.o.fecha_comprobante).localeCompare(String(a.o.fecha_comprobante)));
+          ${(()=>{ const F = (det.get(c2.detKey||c2.name)||[]).filter(x=>x.stock>0.5).sort((a,b)=>String(b.o.fecha_comprobante).localeCompare(String(a.o.fecha_comprobante)));
             if(!F.length) return "";
             const tS = F.reduce((a,x)=>a+x.stock,0);
             return `<div class="ar-gv-sub">Facturas de mercadería del período <small>van a stock: no suman acá, entran al CMV a medida que se vende</small></div>
@@ -26725,7 +26744,7 @@ async function lfQuitarProveedorIns(id){
               </tbody><tfoot><tr><td class="l" colspan="5"><b>Compras de mercadería a stock</b> · ${F.length} factura${F.length===1?"":"s"}</td><td><b>${arMoney(tS)}</b></td></tr></tfoot></table></div>`; })()}
           <div class="ar-gv-note">Costo de mercadería vendida: única línea de gastos por mercadería. ${c2.cmvReal>0.5?`Real ${arMoney(c2.cmvReal)} (conteos de stock) + teórico ${arMoney(c2.cmvTeo||0)}.`:"Teórico: unidades vendidas en el período × receta × costo de la última compra de cada insumo."} La mercadería de cada factura queda en stock y entra a gastos a medida que se vende.</div>`;
       }
-      const L = (det.get(c2.name)||[]).slice().sort((a,b)=>(b.imp-a.imp) || String(b.o.fecha_comprobante).localeCompare(String(a.o.fecha_comprobante)));
+      const L = (det.get(c2.detKey||c2.name)||[]).filter(x=>!c2.detKey || !/^(iibb|ingresos brutos|iva|retenciones impositivas)$/i.test(String(x.rb||"").trim())).slice().sort((a,b)=>(b.imp-a.imp) || String(b.o.fecha_comprobante).localeCompare(String(a.o.fecha_comprobante)));
       if(!L.length) return `<div class="ar-gv-note">Sin órdenes para mostrar.</div>`;
       const tImp = L.reduce((a,x)=>a+x.imp,0), tFact = L.reduce((a,x)=>a+x.fact,0);
       const hayStock = L.some(x=>x.stock>0.5);
@@ -26748,7 +26767,7 @@ async function lfQuitarProveedorIns(id){
         <div><div class="k">% sobre ventas</div><div class="v sm">${arPct(G.total, V.total)}</div></div>
         ${G.fact!=null && Math.abs(G.total-G.fact)>1 ? `<div><div class="k">Facturado en el período</div><div class="v sm">${arMoney(G.fact)}</div></div><div><div class="k">Por prorrateo</div><div class="v sm">${G.total-G.fact>0?"+":"−"}${arMoney(Math.abs(G.total-G.fact)).replace(/^−/,"")}</div></div>` : ""}
         <div><div class="k">Categorías</div><div class="v sm">${cats.length}</div></div></div>
-      ${cats.map(c2=>{ const nOrd = c2.cmv ? 0 : (det.get(c2.name)||[]).length;
+      ${cats.map(c2=>{ const nOrd = c2.cmv ? 0 : (det.get(c2.detKey||c2.name)||[]).filter(x=>!c2.detKey || !/^(iibb|ingresos brutos|iva|retenciones impositivas)$/i.test(String(x.rb||"").trim())).length;
         return `<div class="ar-gv-cat${arState.gvOpen.has(c2.name)?" open":""}" data-cat="${arEsc(c2.name)}">
           <div class="ar-gv-row" onclick="arGvToggle(this)"><span class="chev">${CHEV}</span>
             <span class="nm">${arEsc(c2.name)}<small>${c2.cmv ? "costo de lo vendido" : nOrd+" orden"+(nOrd===1?"":"es")}${c2.subs && c2.subs.size ? " · "+c2.subs.size+" rubro"+(c2.subs.size===1?"":"s") : ""}</small></span>
@@ -27478,7 +27497,8 @@ const AR_REG = "Regularizador de mov. por error";
   const JUR = { caba:"CABA", buenos_aires:"Bs. As.", cordoba:"Córdoba", santa_fe:"Santa Fe", neuquen:"Neuquén", chubut:"Chubut", mendoza:"Mendoza", tucuman:"Tucumán", entre_rios:"Entre Ríos" };
   const jur = e => JUR[e] || String(e||"").replace(/_/g," ").replace(/\b\w/g, c=>c.toUpperCase());
   const MARCA_LBL = { particular:"Consumo particular", transferencia:"Transferencia a otra cuenta del club", orden:"Corresponde a una orden de pago", otro:"Otro (ver nota)" };
-  const CAT_IIBB = "Ingresos Brutos", CAT_DC = "Impuesto a los débitos y créditos", CAT_IMP = "Otros impuestos", CAT_BAN = "Gastos bancarios y comisiones", CAT_FIN = "Otros ingresos";
+  const CAT_IIBB = "Ingresos Brutos", CAT_DC = "Impuesto a los débitos y créditos", CAT_IMP = "Otros impuestos", CAT_BAN = "Gastos bancarios y comisiones", CAT_FIN = "Otros ingresos", CAT_IMPUESTOS = "Impuestos";
+  { const _h = window.arHintGasto; window.arHintGasto = function(g){ if(g && g.impuestos){ const b = typeof _h==="function" ? _h(g) : ""; return [g.hintTxt, b].filter(Boolean).join(" · "); } return typeof _h==="function" ? _h(g) : ""; }; }
   // 03/12/2026 (contador, vía Pancho): el 33% de la suma de débitos + créditos del impuesto se computa como pago a
   // cuenta de Ganancias → no es gasto; el 67% restante sí.
   const DC_GANANCIAS = 0.33;
@@ -27672,6 +27692,19 @@ const AR_REG = "Regularizador de mov. por error";
     // proveedor IIBB, mensual a mes vencido) + retenciones y SIRTAC de Mercado Pago (+ Bco. Galicia cuando se integre).
     mover("Impuestos y Servicios", CAT_IIBB, rb=>/^(iibb|ingresos brutos)$/i.test(rb.trim()), ()=>"Saldo declaración jurada (orden IIBB)");
     mover("Impuestos y Servicios", CAT_IMP, rb=>/^(iva|retenciones impositivas)$/i.test(rb.trim()), rb=>rb+" (órdenes)");
+    /* 09/12/2026 — la orden mensual del banco se carga repartida en rubros (opción 1 acordada con Pancho):
+       IIBB → Ingresos Brutos; IVA → Otros impuestos; débitos y créditos → sólo el 67% es gasto (el 33% es pago a cuenta
+       de Ganancias, igual que en Mercado Pago); el resto (comisiones, mantenimiento) → Gastos bancarios. */
+    const esDC = rb=>/d[eé]bitos?\s*y\s*cr[eé]ditos?/i.test(rb), esIIBB = rb=>/^(iibb|ingresos brutos)\b/i.test(rb.trim()), esIVA = rb=>/^iva\b/i.test(rb.trim());
+    { const D = G.cats.get("Gastos Bancarios");
+      if(D) [...new Set([...D.subs.keys(), ...(D.subsFact?[...D.subsFact.keys()]:[])])].filter(esDC).forEach(rb=>{
+        const v = D.subs.get(rb)||0, f = D.subsFact ? (D.subsFact.get(rb)||0) : 0, A = cat(CAT_DC), k = "Banco Galicia (67%; el 33% es pago a cuenta de Ganancias)";
+        if(v){ A.subs.set(k, (A.subs.get(k)||0) + v*(1-DC_GANANCIAS)); A.total += v*(1-DC_GANANCIAS); D.total -= v; G.total -= v*DC_GANANCIAS; D.subs.delete(rb); }
+        if(f){ A.subsFact.set(k, (A.subsFact.get(k)||0) + f*(1-DC_GANANCIAS)); A.fact += f*(1-DC_GANANCIAS); D.fact -= f; if(G.fact!=null) G.fact -= f*DC_GANANCIAS; D.subsFact.delete(rb); }
+        A.n = Math.max(A.n, 1); });
+      if(D && !D.subs.size && Math.abs(D.total)<0.005) G.cats.delete("Gastos Bancarios"); }
+    mover("Gastos Bancarios", CAT_IIBB, esIIBB, ()=>"Retenciones · Banco Galicia (órdenes)");
+    mover("Gastos Bancarios", CAT_IMP, esIVA, ()=>"IVA (órdenes)");
     mover("Gastos Bancarios", CAT_BAN, ()=>true, rb=>rb+" (órdenes)");
     // Mercado Pago
     const M = erRango(desde, hasta);
@@ -27681,6 +27714,28 @@ const AR_REG = "Regularizador de mov. por error";
     sumar(CAT_DC, "Mercado Pago (67%; el 33% es pago a cuenta de Ganancias)", M.dc);
     M.imp.forEach((v,k)=>sumar(CAT_IMP, k, v));
     G.mp = M;
+    /* 09/12/2026 — todos los impuestos en una sola categoría "Impuestos" (pedido de Pancho); al expandir, un renglón por
+       impuesto. El detalle por origen (DJ, Mercado Pago, órdenes) sigue en Ventas › Mercado Pago. */
+    const tipoImp = (cat, rb)=> cat===CAT_IIBB ? "Ingresos Brutos" : cat===CAT_DC ? "Impuesto a los débitos y créditos (67%)"
+      : /^iva\b/i.test(rb) ? "IVA" : /^retenciones impositivas/i.test(rb) ? "Retenciones impositivas" : /mercado pago/i.test(rb) ? "Otros impuestos · Mercado Pago" : rb.replace(/\s*\(órdenes\)$/,"");
+    // 09/12/2026 — sin IIBB/IVA/retenciones, "Impuestos y Servicios" sólo tiene servicios: se muestra como "Servicios"
+    const SV = G.cats.get("Impuestos y Servicios");
+    if(SV){ G.cats.delete("Impuestos y Servicios"); const prev = G.cats.get("Servicios");
+      if(prev){ prev.total += SV.total; prev.fact = (prev.fact||0) + (SV.fact||0); prev.n += SV.n||0;
+        SV.subs.forEach((v,k)=>prev.subs.set(k,(prev.subs.get(k)||0)+v)); (SV.subsFact||new Map()).forEach((v,k)=>prev.subsFact.set(k,(prev.subsFact.get(k)||0)+v)); }
+      else { SV.name = "Servicios"; SV.detKey = "Impuestos y Servicios"; G.cats.set("Servicios", SV); } }
+    const I = { name:CAT_IMPUESTOS, total:0, fact:0, subs:new Map(), subsFact:new Map(), n:0, impuestos:true };
+    [CAT_IIBB, CAT_DC, CAT_IMP].forEach(cn=>{ const C = G.cats.get(cn); if(!C) return;
+      I.total += C.total; I.fact += (C.fact||0); I.n += C.n||0;
+      C.subs.forEach((v,rb)=>{ const t = tipoImp(cn, rb); I.subs.set(t, (I.subs.get(t)||0) + v); });
+      (C.subsFact||new Map()).forEach((v,rb)=>{ const t = tipoImp(cn, rb); I.subsFact.set(t, (I.subsFact.get(t)||0) + v); });
+      G.cats.delete(cn); });
+    if(Math.abs(I.total)>0.004 || I.subs.size){
+      const parts = []; if(I.subs.has("Ingresos Brutos")) parts.push("IIBB: saldo de la declaración jurada + retenciones y SIRTAC");
+      if(I.subs.has("Impuesto a los débitos y créditos (67%)")) parts.push("débitos y créditos: el 33% es pago a cuenta de Ganancias");
+      I.hintTxt = parts.join(" · ");
+      G.cats.set(CAT_IMPUESTOS, I);
+    }
     return G;
   };
   // Otros ingresos (rendimientos) y utilidad
@@ -27704,7 +27759,7 @@ const AR_REG = "Regularizador de mov. por error";
       <div class="ar-er-total"><span class="bar" style="background:#009EE3"></span><span class="nm">${CAT_FIN}<small>ingresos financieros, no operativos</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div>
       <div class="ar-er-item"><div class="ar-er-row"><span class="chev"></span><span class="nm">Rendimientos · Mercado Pago<small>intereses del saldo de la cuenta</small></span><span class="pc">${arPct(c.fin.total, base)}</span><span class="mt">${arMoney(c.fin.total)}</span></div></div></div>`);
     const nota = el.querySelector(".ar-note");
-    if(nota) nota.insertAdjacentHTML("beforeend", ` Mercado Pago: comisiones (en Gastos bancarios y comisiones) e retenciones y SIRTAC (en Ingresos Brutos, junto con el saldo de la declaración jurada que se paga con la orden del proveedor IIBB, a mes vencido) e impuesto a los débitos y créditos (sólo el 67%: el 33% es pago a cuenta de Ganancias) salen de los reportes de la cuenta y se imputan a la fecha de cada cobro; aparecen cuando MP libera el cobro (hasta 21 días). Los consumos particulares marcados en Ventas › Mercado Pago no son gasto del club.`);
+    if(nota) nota.insertAdjacentHTML("beforeend", ` Mercado Pago: comisiones (en Gastos bancarios y comisiones), retenciones y SIRTAC (en Impuestos › Ingresos Brutos, junto con el saldo de la declaración jurada que se paga con la orden del proveedor IIBB, a mes vencido) e impuesto a los débitos y créditos (en Impuestos; sólo el 67%: el 33% es pago a cuenta de Ganancias) salen de los reportes de la cuenta y se imputan a la fecha de cada cobro; aparecen cuando MP libera el cobro (hasta 21 días). Los consumos particulares marcados en Ventas › Mercado Pago no son gasto del club.`);
   };
 
   /* ---------- panel Ventas › Mercado Pago ---------- */
