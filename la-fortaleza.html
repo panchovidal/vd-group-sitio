@@ -19955,8 +19955,9 @@ async function loadAll(force){
         fetchAll(T("consumo_personal_items"),"*")
       ]);
       S.base = base;
+      unificarFichas(base, sItems, [mIt, perIt]);
       S.modo = {}; S.modoMeta = {};
-      sItems.forEach(r=>{ const k=r.item_tipo+":"+r.item_id; S.modo[k]=r.modo; S.modoMeta[k]=r; });
+      sItems.forEach(r=>{ const k=r.item_tipo+":"+r.item_id; if(S.modo[k]==="real") return; S.modo[k]=r.modo; S.modoMeta[k]=r; });
       S.est = est;
       S.conteos = conteos.sort((a,b)=>a.fecha<b.fecha?1:a.fecha>b.fecha?-1:0);
       S.prodOrd = pOrd; S.prodIt = pIt.map(x=>({...x, cantidad:Number(x.cantidad)||0, costo_unitario:x.costo_unitario==null?null:Number(x.costo_unitario)}));
@@ -19974,6 +19975,41 @@ async function loadAll(force){
     finally{ S.loading = null; }
   })();
   return S.loading;
+}
+/* 10/12/2026 — UN insumo comprado a varios proveedores (fichas con el mismo nombre y la misma unidad de receta,
+   clave gk) es UN solo ítem de stock: se cuentan juntos, sus compras forman las mismas capas FIFO y lo que consume
+   cualquier receta descuenta de ese ítem. Antes cada ficha era un ítem aparte: la receta consumía la ficha de un
+   proveedor y las compras del otro quedaban como "compradas y no consumidas" (caso HARINA 0000 Cencosud/Quilmes).
+   Ficha principal del grupo: la que está en stock real; si no, la más usada en recetas; si no, la que más compras tiene. */
+function unificarFichas(base, sItems, consumos){
+  S.canon = {};
+  const ins = base.insumos||[], porG = {};
+  ins.forEach(i=>{ if(i.gk) (porG[i.gk]=porG[i.gk]||[]).push(i); });
+  const nLin = {}, nCom = {}, real = {};
+  (base.lineas||[]).forEach(l=>{ if(l.ct==="i") nLin[l.cid] = (nLin[l.cid]||0)+1; });
+  (base.compras||[]).forEach(c=>{ nCom[c.insumo_id] = (nCom[c.insumo_id]||0)+1; });
+  (sItems||[]).forEach(r=>{ if(r.item_tipo==="i" && r.modo==="real") real[r.item_id] = 1; });
+  const fuera = new Set();
+  Object.values(porG).forEach(G=>{ if(G.length<2) return;
+    const sc = i=>(real[i.id]?1e6:0) + (nLin[i.id]||0)*1e3 + (nCom[i.id]||0);
+    const c = G.slice().sort((a,b)=>sc(b)-sc(a))[0];
+    c.nombre = String(c.nombre).replace(/\s+\([^)]*\)$/,"");
+    c.merc = G.some(i=>i.merc);
+    if(c.manual==null){ const m = G.find(i=>i.manual!=null); if(m) c.manual = m.manual; }
+    if(c.manualAny==null){ const m = G.find(i=>i.manualAny!=null); if(m) c.manualAny = m.manualAny; }
+    c.fichas = G.length;
+    G.forEach(i=>{ if(i!==c){ S.canon[i.id] = c.id; fuera.add(i.id); } });
+  });
+  if(!fuera.size) return;
+  // si quedan dos ítems con el mismo nombre (distinta unidad), se aclara la unidad
+  base.insumos = ins.filter(i=>!fuera.has(i.id));
+  const cuenta = {}; base.insumos.forEach(i=>{ const n = String(i.nombre).toLowerCase(); cuenta[n] = (cuenta[n]||0)+1; });
+  base.insumos.forEach(i=>{ if(i.fichas && cuenta[String(i.nombre).toLowerCase()]>1) i.nombre += " ("+i.unidad+")"; });
+  const cn = id=>S.canon[id] || id;
+  (base.compras||[]).forEach(c=>{ c.insumo_id = cn(c.insumo_id); });
+  (base.lineas||[]).forEach(l=>{ if(l.ct==="i") l.cid = cn(l.cid); });
+  (sItems||[]).forEach(r=>{ if(r.item_tipo==="i" && S.canon[r.item_id]) r.item_id = S.canon[r.item_id]; });
+  (consumos||[]).forEach(L=>(L||[]).forEach(x=>{ if(x.insumo_id && S.canon[x.insumo_id]) x.insumo_id = S.canon[x.insumo_id]; }));
 }
 function buildCatalog(){
   const B = S.base; S.items = {};
@@ -20136,7 +20172,14 @@ function resolverVentas(rows){
 async function conteoItems(id){
   if(S.citems[id]) return S.citems[id];
   const rows = await fetchAll(T("stock_conteo_items"),"*","id",q=>q.eq("conteo_id",id));
-  S.citems[id] = rows.map(r=>({ ...r, total:Number(r.total)||0, valores:r.valores||{} }));
+  // fichas del mismo insumo (otro proveedor) se cuentan juntas: se suman en la ficha principal
+  const M = {}, out = [];
+  rows.forEach(r0=>{ const r = { ...r0, total:Number(r0.total)||0, valores:r0.valores||{} };
+    if(r.item_tipo==="i" && S.canon && S.canon[r.item_id]) r.item_id = S.canon[r.item_id];
+    const k = r.item_tipo+":"+r.item_id;
+    if(M[k]){ M[k].total += r.total; return; }
+    M[k] = r; out.push(r); });
+  S.citems[id] = out;
   return S.citems[id];
 }
 function mapConteo(id){ const m={}; (S.citems[id]||[]).forEach(r=>m[r.item_tipo+":"+r.item_id]=r); return m; }
@@ -23749,7 +23792,10 @@ function lfComprasCache(){
   });
   _lfCompCache = { sig, by }; return _lfCompCache;
 }
-function lfVigente(L){ if(!L||!L.length) return null; const mes = todayISO().slice(0,7); const dm = L.filter(c=>c.fecha.slice(0,7)===mes); return dm.length ? dm.reduce((a,b)=>b.unit>a.unit?b:a) : L.reduce((a,b)=>b.key>a.key?b:a); }
+/* Precio vigente (regla de Pancho, ajustada el 10/12/2026): la compra MÁS CARA del último mes con compras, entre
+   todos los proveedores del insumo. Antes se miraba sólo el mes en curso y, si todavía no había compras, la última
+   compra — así, a principio de mes ganaba la última compra aunque no fuera la más cara del mes anterior. */
+function lfVigente(L){ if(!L||!L.length) return null; const mes = L.reduce((m,c)=>c.fecha.slice(0,7)>m?c.fecha.slice(0,7):m, ""); const dm = L.filter(c=>c.fecha.slice(0,7)===mes); return dm.reduce((a,b)=>b.unit>a.unit?b:a); }
 function lfConvIns(ins){ return (ins && ins.necesita_conversion && Number(ins.conversion_cantidad)>0) ? Number(ins.conversion_cantidad) : 1; }
 /* Un mismo insumo con varios proveedores = registros con el mismo nombre (sin distinguir mayúsculas ni
    acentos) y la misma unidad efectiva (después de la conversión). El costo de las recetas se decide entre
@@ -26335,6 +26381,7 @@ async function lfQuitarProveedorIns(id){
         const { data:mrows, error:merr } = await sb.from(insTabla).select("*");
         if(merr) throw new Error(merr.message);
         const merc = new Set((mrows||[]).filter(r=>r.mercaderia===true).map(r=>r.id));
+        if(S.canon) [...merc].forEach(id=>{ if(S.canon[id]) merc.add(S.canon[id]); }); // fichas unificadas (10/12/2026)
         const itemDe = id=>S.items["i:"+id] || null;
         // % mercadería de cada factura (por costo de sus ítems) y reparto del resto por concepto / rubro del insumo
         const porOrden = new Map();
