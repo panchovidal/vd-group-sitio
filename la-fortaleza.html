@@ -695,6 +695,14 @@
   .cfg-sec-title:first-child{margin-top:0;}
   .cfg-sec-title .n{width:20px;height:20px;border-radius:6px;background:#EAF0FF;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:10.5px;}
   .cfg-sec-title .opt{font-size:10.5px;color:var(--text-3);text-transform:none;letter-spacing:0;font-weight:600;}
+  .fpv-head,.fpv-row{display:grid;grid-template-columns:minmax(120px,1.3fr) 80px 110px 130px auto;gap:6px;align-items:center}
+  .fpv-head{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);margin:2px 0 6px}
+  .fpv-row{margin-bottom:6px;padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:#FAFBFE}
+  .fpv-row input,.fpv-row select{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12.5px;background:#fff}
+  .fpv-row .fpv-p{font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .fpv-cv{grid-column:2 / span 3;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-2)}
+  .fpv-x{border:none;background:#F0F2F7;border-radius:8px;width:28px;height:28px;cursor:pointer;font-size:15px;color:var(--text-2)}
+  .fpv-add{border:1px dashed #B9C4DD;background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-size:12.5px;font-weight:700;color:var(--navy);cursor:pointer;margin:2px 0 18px}
   .cfg-note{display:flex;gap:10px;background:#F5F8FF;border:1px solid #DDE6FA;border-radius:11px;padding:11px 13px;font-size:12px;color:var(--text-2);line-height:1.5;margin-bottom:16px;}
   .cfg-note svg{width:16px;height:16px;color:var(--sky);flex-shrink:0;margin-top:1px;}
   .cfg-note b{color:var(--navy);}
@@ -23397,6 +23405,76 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
       var h = document.getElementById("cfgFInsProvHint");
       if(h){ var nuevo = cur && rub && ids.indexOf(cur)<0; h.textContent = nuevo ? "Este proveedor todavía no figuraba en el rubro: se lo suma al guardar." : ""; }
     };
+    /* 10/12/2026 — "Otros proveedores y envases" en la ficha del insumo (pedido de Pancho): el mismo insumo se puede
+       comprar a varios proveedores, cada uno con su envase (cantidad, unidad, conversión). Cada proveedor es una
+       ficha de lf_costeo_insumos con el mismo nombre; acá se ven y se editan juntas y se agregan nuevas. */
+    function fpvFila(h, i){
+      var nuevo = !h, c = h ? !!h.necesita_conversion : false;
+      var prov = h ? '<b>'+cfgEsc((cfgProv(h.proveedor_id)||{}).nombre||"Sin proveedor")+'</b>'
+        : '<select class="fpv-prov"><option value="">Elegí el proveedor…</option>'+cfgData.provs.slice().sort(function(a,b){ return cfgCmpOrd(a,b); }).map(function(p){ return '<option value="'+p.id+'">'+cfgEsc(p.nombre)+'</option>'; }).join("")+'</select>';
+      return '<div class="fpv-row" data-id="'+(h?h.id:"")+'">'
+        + '<div class="fpv-p">'+prov+'</div>'
+        + '<input class="fpv-cant" type="text" inputmode="decimal" placeholder="Cant." value="'+(h && h.cantidad!=null ? h.cantidad : "")+'">'
+        + '<input class="fpv-um" type="text" list="dlUnidadesMedida" placeholder="Unidad (ej. Kg)" value="'+cfgEsc((h && h.unidad_medida)||"")+'">'
+        + '<select class="fpv-conv" onchange="this.parentNode.querySelector(\'.fpv-cv\').style.display=this.value===\'si\'?\'\':\'none\'"><option value="no"'+(c?"":" selected")+'>Sin conversión</option><option value="si"'+(c?" selected":"")+'>Con conversión</option></select>'
+        + '<span class="fpv-cv" style="display:'+(c?"":"none")+'">= <input class="fpv-ccant" type="text" inputmode="decimal" placeholder="Cant." value="'+(h && h.conversion_cantidad!=null ? h.conversion_cantidad : "")+'"><input class="fpv-cum" type="text" list="dlUnidadesMedida" placeholder="Unidad" value="'+cfgEsc((h && h.conversion_unidad)||"")+'"></span>'
+        + (nuevo ? '<button type="button" class="fpv-x" title="Quitar" onclick="this.parentNode.remove()">×</button>' : '')
+        + '</div>';
+    }
+    window.fpvAgregar = function(){ var L = document.getElementById("fpvLista"); if(L) L.insertAdjacentHTML("beforeend", fpvFila(null)); };
+    function fpvSeccion(ins, her){
+      return '<div class="cfg-sec-title"><span class="n">4b</span>Otros proveedores y envases <span class="opt">· opcional</span></div>'
+        + '<div class="cfg-note">'+CFG_IC.info+'<div>El mismo insumo se puede comprar a varios proveedores, cada uno con su envase. Ej.: PAPA en bolsa de 20 Kg a un proveedor y en cajón de 10 Kg a otro. En recetas es un solo insumo y su costo sale del proveedor vigente.'+(her.length?' Para dejar de comprarle a uno, abrí su ficha y usá “quitar el proveedor”.':'')+'</div></div>'
+        + '<div class="fpv-head"><span>Proveedor</span><span>Cantidad</span><span>Unidad</span><span>Conversión</span></div>'
+        + '<div id="fpvLista">'+her.map(function(h){ return fpvFila(h); }).join("")+'</div>'
+        + '<button type="button" class="fpv-add" onclick="fpvAgregar()">+ Agregar otro proveedor</button>';
+    }
+    function fpvLeer(provPrincipal){
+      var out = [], usados = {}; if(provPrincipal) usados[provPrincipal] = 1;
+      var rows = document.querySelectorAll("#fpvLista .fpv-row");
+      for(var k=0;k<rows.length;k++){
+        var r = rows[k], id = r.dataset.id || null, sel = r.querySelector(".fpv-prov");
+        var pv = id ? (cfgIns(id)||{}).proveedor_id : (sel ? sel.value : "");
+        var cant = parseDecimalCosteo(r.querySelector(".fpv-cant").value), um = r.querySelector(".fpv-um").value.trim();
+        var cv = r.querySelector(".fpv-conv").value==="si", cc = cv ? parseDecimalCosteo(r.querySelector(".fpv-ccant").value) : null, cu = cv ? r.querySelector(".fpv-cum").value.trim() : null;
+        if(!id && !pv && !cant && !um) continue; // fila nueva vacía
+        var pn = (cfgProv(pv)||{}).nombre || "el proveedor";
+        if(!pv){ cfgShowErr("Elegí el proveedor en la fila nueva de “Otros proveedores y envases”."); return false; }
+        if(usados[pv]){ cfgShowErr(cfgEsc(pn)+" está repetido: cada proveedor puede tener una sola ficha de este insumo."); return false; }
+        usados[pv] = 1;
+        if(!cant){ cfgShowErr("Cargá la cantidad por unidad de compra de "+cfgEsc(pn)+"."); return false; }
+        if(cv && (!cc || !cu)){ cfgShowErr("Completá la conversión de "+cfgEsc(pn)+" o elegí “Sin conversión”."); return false; }
+        out.push({ id:id, proveedor_id:pv, cantidad:cant, unidad_medida:um||null, necesita_conversion:cv, conversion_cantidad:cc, conversion_unidad:cu||null });
+      }
+      return out;
+    }
+    async function fpvGuardar(L, ins, nombre, rubroId, merma){
+      if(!L || !L.length) return;
+      var base = null;
+      if(ins){ var q = await sb.from("lf_costeo_insumos").select("mercaderia,costo_manual,usar_costo_manual").eq("id", ins.id).maybeSingle(); base = q.data || null; }
+      var errs = [], nuevos = [], editados = [];
+      for(var k=0;k<L.length;k++){
+        var x = L[k], datos = { cantidad:x.cantidad, unidad_medida:x.unidad_medida, necesita_conversion:x.necesita_conversion, conversion_cantidad:x.conversion_cantidad, conversion_unidad:x.conversion_unidad };
+        var pn = (cfgProv(x.proveedor_id)||{}).nombre || "";
+        if(x.id){
+          var h = cfgIns(x.id);
+          if(h && Number(h.cantidad)===x.cantidad && (h.unidad_medida||null)===x.unidad_medida && !!h.necesita_conversion===x.necesita_conversion && (Number(h.conversion_cantidad)||null)===(x.conversion_cantidad||null) && (h.conversion_unidad||null)===x.conversion_unidad) continue;
+          var u = await sb.from("lf_costeo_insumos").update(datos).eq("id", x.id);
+          if(u.error) errs.push(pn); else editados.push(pn);
+          continue;
+        }
+        var fila = Object.assign({ proveedor_id:x.proveedor_id, rubro_id:rubroId, nomenclatura:nombre, factor_merma:merma||0, creado_por: currentPerfil?currentPerfil.id:null }, datos);
+        if(base){ if(base.mercaderia!=null) fila.mercaderia = base.mercaderia; fila.costo_manual = base.costo_manual; fila.usar_costo_manual = !!base.usar_costo_manual; }
+        var r = await sb.from("lf_costeo_insumos").insert(fila);
+        if(r.error && r.error.code==="23505"){ // había una ficha dada de baja de ese proveedor: se reactiva
+          r = await sb.from("lf_costeo_insumos").update(Object.assign({ proveedor_baja:false, proveedor_baja_fecha:null }, datos)).eq("proveedor_id", x.proveedor_id).eq("nomenclatura", nombre);
+        }
+        if(r.error) errs.push(pn); else { nuevos.push(pn); if(x.proveedor_id && rubroId) try{ await vincular([x.proveedor_id], rubroId); }catch(e){} }
+      }
+      if(nuevos.length) logHistorialConfig("Agregó un proveedor a un insumo", "“"+nombre+"” · "+nuevos.join(", ")+" (desde la ficha del insumo)");
+      if(editados.length) logHistorialConfig("Editó un insumo", "“"+nombre+"” · envase de "+editados.join(", "));
+      if(errs.length) showToast("No se pudo guardar la ficha de "+errs.join(", ")+". Probá de nuevo.", "warn");
+    }
     window.cfgOpenInsumoForm = function(id, presetProveedorId, presetRubroId){
       var ins = id ? cfgIns(id) : null;
       if(id && !ins){ showToast("El insumo ya no existe", "warn"); return; }
@@ -23433,6 +23511,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
           +   '<input type="text" id="cfgFInsConvCant" inputmode="decimal" value="'+(ins && ins.conversion_cantidad!=null ? ins.conversion_cantidad : "")+'" placeholder="Cant. (ej. 30)">'
           +   '<input type="text" id="cfgFInsConvUM" value="'+cfgEsc((ins && ins.conversion_unidad)||"")+'" list="dlUnidadesMedida" placeholder="Unidad convertida (ej. Kg)">'
           +   '<div class="config-conv-hint">Equivalencia: 1 unidad de compra = [cant.] [unidad convertida]. Es la unidad que se usa en Recetas.</div></div>'
+          + fpvSeccion(ins, her)
           + '<div class="cfg-sec-title"><span class="n">5</span>Factor de merma <span class="opt">· opcional</span></div>'
           + '<div class="cfg-note">'+CFG_IC.info+'<div>Se suma linealmente al costo por unidad de medida. Ej.: si el Kg sale $1.000 y el insumo tiene <b>45%</b> de merma, el costo que ve Recetas es <b>$1.450/Kg</b>. Si no tiene merma, dejalo en 0%.</div></div>'
           + '<div class="cfg-plazo" style="max-width:180px"><div class="stepper-input" style="width:150px"><button type="button" class="stepper-btn" onclick="cfgInsMermaStep(-1)">−</button><input type="text" id="cfgFInsMerma" inputmode="decimal" value="'+(ins ? (Number(ins.factor_merma)||0) : 0)+'"><button type="button" class="stepper-btn" onclick="cfgInsMermaStep(1)">+</button></div><span class="cfg-plazo-suf">%</span></div>'
@@ -23460,11 +23539,13 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
           if(necesitaConv && (!convCant || !convUM)){ cfgShowErr("Completá la cantidad y la unidad de la conversión, o marcá “No” si este insumo no necesita conversión."); return false; }
           var merma = parseDecimalCosteo(document.getElementById("cfgFInsMerma").value);
           if(merma<0){ cfgShowErr("El factor de merma tiene que ser un porcentaje de 0 o más."); return false; }
+          var otrosPv = fpvLeer(provId); if(otrosPv===false) return false;
           var payload = { proveedor_id:provId||null, rubro_id:rubroId, nomenclatura:nombre, cantidad:cantidad, unidad_medida: um||null, necesita_conversion:necesitaConv, conversion_cantidad:convCant, conversion_unidad:convUM||null, factor_merma:merma };
           var res;
           if(ins) res = await sb.from("lf_costeo_insumos").update(payload).eq("id", ins.id);
           else { payload.creado_por = currentPerfil?currentPerfil.id:null; res = await sb.from("lf_costeo_insumos").insert(payload); }
           if(res.error){ cfgShowErr(cfgErrText(res.error, "un insumo")); return false; }
+          await fpvGuardar(otrosPv, ins, nombre, rubroId, merma);
           // el rubro es del insumo: también para sus otros proveedores (mismo nombre)
           var herm = ins ? hermanos(Object.assign({}, ins, { nomenclatura:nombre })) : cfgData.items.filter(function(i){ return nrm(i.nomenclatura)===nrm(nombre) && i.proveedor_id!==provId; });
           var cambiar = herm.filter(function(h){ return h.rubro_id!==rubroId; });
