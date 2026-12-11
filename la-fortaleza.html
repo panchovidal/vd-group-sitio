@@ -28457,7 +28457,7 @@ const AR_REG = "Regularizador de mov. por error";
    ===================================================================== */
 (function(){
   if(typeof AR_SITE==="undefined" || AR_SITE.pre!=="lf") return;
-  const FP = window.fpState = { desde:null, hasta:null, preset:"ayer", caja:null, nave:[], gal:[], pos:[], posEst:null, loading:null, abiertos:new Set(), soloDif:true };
+  const FP = window.fpState = { desde:null, hasta:null, preset:"ayer", caja:null, nave:[], gal:[], pos:[], posEst:null, loading:null, abiertos:new Set(), soloDif:false };   // 11/12: por defecto se ven todos los turnos
   const esc = arEsc, money = v=>arMoney(v), sg = v=>(v>0.5?"+":"")+arMoney(v);
   const near0 = v=>Math.abs(v)<0.5;
   const pad = n=>String(n).padStart(2,"0");
@@ -28914,14 +28914,17 @@ const AR_REG = "Regularizador de mov. por error";
     // ===== tablas por turno para cuentas conciliadas con plataforma =====
     function porTurno(A, B, cuentaId){
       const ids = new Map(); const tk = t=>t ? t.id : "—";
+      // todos los turnos del período, aunque la cuenta no haya tenido movimientos (pedido de Pancho, 11/12/2026)
+      turnosP.forEach(t=>ids.set(t.id, { t, a:0, b:0, na:0, nb:0, la:[], lb:[] }));
       const add = (t, k, v)=>{ const id = tk(t); if(!ids.has(id)) ids.set(id, { t, a:0, b:0, na:0, nb:0, la:[], lb:[] }); const x = ids.get(id); x[k] += v; };
       A.forEach(a=>{ add(a.turno, "a", a.v); ids.get(tk(a.turno)).na++; if(!a.par) ids.get(tk(a.turno)).la.push(a); });
       B.forEach(b=>{ add(b.turno, "b", b.v); ids.get(tk(b.turno)).nb++; if(!b.par) ids.get(tk(b.turno)).lb.push(b); });
       const L = [...ids.values()].sort((x,y)=>(x.t?x.t.ini||x.t.fin:0)-(y.t?y.t.ini||y.t.fin:0));
       return L.map(x=>{ const dif = x.b - x.a, id = cuentaId+"|"+tk(x.t), ab = FP.abiertos.has(id), ok = near0(dif) && !x.la.length && !x.lb.length;
         if(FP.soloDif && ok) return "";
+        const vacio = !x.na && !x.nb;
         return `<tr class="click ${ab?"open":""} ${ok?"":"bad"}" onclick="fpToggle('${id}')"><td class="tn"><span class="fp-chev">▸</span> <b>${x.t?dLbl(x.t.jor)+" · "+x.t.nombre:"Sin turno"}</b><small>${x.t?esc(x.t.usuario||""):""}</small></td>
-          <td>${x.na} · ${money(x.a)}</td><td>${x.nb} · ${money(x.b)}</td><td class="${ok?"z":dif<0?"neg":"pos"}">${ok?"—":sg(dif)}</td><td>${ok?`<span class="fp-st ok">✓</span>`:`<span class="fp-st warn">${x.la.length+x.lb.length} sin par</span>`}</td></tr>
+          <td>${vacio?"—":x.na+" · "+money(x.a)}</td><td>${vacio?"—":x.nb+" · "+money(x.b)}</td><td class="${ok?"z":dif<0?"neg":"pos"}">${ok?"—":sg(dif)}</td><td>${vacio?`<span class="fp-st gray">sin movimientos</span>`:ok?`<span class="fp-st ok">✓</span>`:`<span class="fp-st warn">${x.la.length+x.lb.length} sin par</span>`}</td></tr>
           ${ab?`<tr class="det"><td colspan="5"><div class="fp-det">
             <div><h4>En ATC, sin su par en la plataforma</h4>${x.la.length?x.la.map(a=>li(`${hhmm(a.dt)} · ${esc(a.concepto)}${a.jugador?" · "+esc(a.jugador):""}${a.usuario?" · "+esc(a.usuario):""}${a.mpFuera?` · MP la devolvió el ${arDM(vToISODate(a.mpFuera))} ${hhmm(a.mpFuera)} (fuera del período)`:""}`, a.v, "warn")).join(""):`<div class="mp-empty">Nada pendiente.</div>`}</div>
             <div><h4>En la plataforma, sin su par en ATC</h4>${x.lb.length?x.lb.map(b=>li(b.desc(b), b.v, "warn")).join(""):`<div class="mp-empty">Nada pendiente.</div>`}</div>
