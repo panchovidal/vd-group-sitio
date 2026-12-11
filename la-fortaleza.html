@@ -3838,7 +3838,8 @@
         <div class="pagos-topbar">
           <div class="pagos-tab active" data-vpane="percibido" onclick="goVentasPane('percibido')">Facturación</div>
           <div class="pagos-tab" data-vpane="resumen" onclick="goVentasPane('resumen')">Facturación 2</div>
-          <div class="pagos-tab" data-vpane="analisis" onclick="goVentasPane('analisis')">Análisis de resultados</div>
+          <div class="pagos-tab" data-vpane="resultados" onclick="goVentasPane('resultados')">Estado de resultados</div>
+          <div class="pagos-tab" data-vpane="analisis" onclick="goVentasPane('analisis')">Estado de resultados 2</div>
           <div class="pagos-tab" data-vpane="mercadopago" onclick="goVentasPane('mercadopago')">Mercado Pago</div>
         </div>
         <div class="pagos-body">
@@ -3935,10 +3936,27 @@
           </section>
 
           <!-- VENTAS › ANÁLISIS DE RESULTADOS (05/10/2026) -->
+          <!-- VENTAS › ESTADO DE RESULTADOS · LO PERCIBIDO (11/12/2026) -->
+          <section class="pagos-pane" id="vpaneResultados">
+            <div class="screen-header">
+              <div style="flex:1;">
+                <h1 style="font-size:20px;margin:0;font-weight:800;">Estado de resultados</h1>
+                <div class="sub" style="font-size:12.5px;color:var(--text-2);">Lo percibido en el mes: saldo inicial, ventas, gastos, utilidad, distribución entre socios y saldo final</div>
+              </div>
+            </div>
+            <div class="screen-scroll">
+              <div class="ar-wrap">
+                <div class="ar-bar" id="erpBar"></div>
+                <div class="ar-status" id="erpStatus"></div>
+                <div id="erpBody"><div class="ar-empty">Cargando…</div></div>
+              </div>
+            </div>
+          </section>
+
           <section class="pagos-pane" id="vpaneAnalisis">
             <div class="screen-header">
               <div style="flex:1;">
-                <h1 style="font-size:20px;margin:0;font-weight:800;">Análisis de resultados</h1>
+                <h1 style="font-size:20px;margin:0;font-weight:800;">Estado de resultados 2</h1>
                 <div class="sub" style="font-size:12.5px;color:var(--text-2);">Estado de resultados, composición de ventas, evolución y dividendos del período elegido</div>
               </div>
             </div>
@@ -7256,7 +7274,7 @@ function tieneSeccionFortaleza(mod){
    La base aplica la misma regla en los datos sensibles (has_subseccion): Socios, Dividendos
    (Análisis de resultados) y Liquidación. */
 const SUB_TABS = {
-  ventas:   { map:{ percibido:"facturacion", resumen:"facturacion2", analisis:"analisis", mercadopago:"mercadopago" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
+  ventas:   { map:{ percibido:"facturacion", resumen:"facturacion2", resultados:"resultados", analisis:"analisis", mercadopago:"mercadopago" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
   pagos:    { map:{ lista:"lista", cuentas:"cuentas", nueva:"nueva" }, sel:"#pagosSubnav [data-pane]", attr:"pane", extra:{ nueva:["#ctaNuevaBtn"] } },
   cajaMayor:{ map:{ imputacion:"imputacion", historial:"historial" }, sel:"#cmSubnav [data-cmpane]", attr:"cmpane" },
   costeo:   { map:{ compras:"compras", insumos:"insumos", recetas:"recetas", precios:"precios" }, sel:"#costeoSubnav [data-cxtab]", attr:"cxtab" },
@@ -8156,6 +8174,7 @@ function goModule(mod){
   if(mod==="pagos"){ pgOnEnterModule(); }
   if(mod==="ventas"){ initVentasResumen(); const vp = document.querySelector("#ventasSubnav .pagos-tab.active");
     if(vp && vp.dataset.vpane==="analisis") arOnOpen();
+    if(vp && vp.dataset.vpane==="resultados" && typeof erpOnOpen==="function") erpOnOpen();
     if(vp && vp.dataset.vpane==="percibido" && typeof fpOnOpen==="function") fpOnOpen();
     if(vp && vp.dataset.vpane==="mercadopago" && typeof mpOnOpen==="function") mpOnOpen(); }
   if(mod==="cajaMayor"){ cmInit(); }
@@ -8172,6 +8191,7 @@ function goVentasPane(pane){
   scope.querySelectorAll(".pagos-pane").forEach(p=>p.classList.remove("active"));
   document.getElementById("vpane"+pane.charAt(0).toUpperCase()+pane.slice(1)).classList.add("active");
   if(pane==="analisis") arOnOpen();
+  if(pane==="resultados" && typeof erpOnOpen==="function") erpOnOpen();
   if(pane==="mercadopago" && typeof mpOnOpen==="function") mpOnOpen();
   if(pane==="percibido" && typeof fpOnOpen==="function") fpOnOpen();
 }
@@ -11180,7 +11200,7 @@ async function arLoadAll(force){
     arState.gastosErr = null; arState.ventasErr = null;
     const puedeGastos = AR_SITE.tieneSeccion("pagos") || AR_SITE.tieneSeccion("costeo");
     const tareas = [
-      puedeGastos ? arSelectAll(P+"_ordenes", "id,proveedor,concepto,rubro,monto,monto_factura,estado,fecha_comprobante,periodo_desde,liq_mes,fecha_orden,fecha_pago,metodo,comprobante,comprobante_tipo", q=>q.neq("estado","Anulado")) : Promise.resolve(null),
+      puedeGastos ? arSelectAll(P+"_ordenes", "id,proveedor,concepto,rubro,monto,monto_factura,estado,fecha_comprobante,periodo_desde,liq_mes,fecha_orden,fecha_pago,metodo,comprobante,comprobante_tipo,notas", q=>q.neq("estado","Anulado")) : Promise.resolve(null),
       puedeGastos ? arSelectAll(P+"_proveedores", "nombre,tipo_gasto,mes_imputacion") : Promise.resolve(null),
       sb.from(P+"_socios").select("id,nombre,porcentaje,orden").order("orden").order("nombre"),
       AR_SITE.ventas ? AR_SITE.ventas(force).catch(e=>{ arState.ventasErr = e.message || String(e); return null; }) : Promise.resolve(null),
@@ -22712,7 +22732,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
    ===================================================================== */
 (function(){
   var NAV = {
-    ventas:   [["Facturación",'#ventasSubnav [data-vpane="percibido"]'],["Facturación 2",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]'],["Mercado Pago",'#ventasSubnav [data-vpane="mercadopago"]']],
+    ventas:   [["Facturación",'#ventasSubnav [data-vpane="percibido"]'],["Facturación 2",'#ventasSubnav [data-vpane="resumen"]'],["Estado de resultados",'#ventasSubnav [data-vpane="resultados"]'],["Estado de resultados 2",'#ventasSubnav [data-vpane="analisis"]'],["Mercado Pago",'#ventasSubnav [data-vpane="mercadopago"]']],
     cajaMayor:[["Nuevo cierre de caja",'#cmSubnav [data-cmpane="imputacion"]'],["Historial de cierres de caja",'#cmSubnav [data-cmpane="historial"]']],
     pagos:    [["Lista de órdenes",'#pagosSubnav [data-pane="lista"]'],["Cuentas Corrientes",'#pagosSubnav [data-pane="cuentas"]']],
     costeo:   [["Carga de compras",'#costeoSubnav [data-cxtab="compras"]'],["Insumos",'#costeoSubnav [data-cxtab="insumos"]'],["Recetas",'#costeoSubnav [data-cxtab="recetas"]'],["Lista de precios",'#costeoSubnav [data-cxtab="precios"]']],
@@ -26685,6 +26705,7 @@ async function lfQuitarProveedorIns(id){
   };
   // día cubierto por un cómputo de stock: [desde, hasta)
   function compDe(D, iso){ return (D.comps||[]).slice().reverse().find(k=>iso>=k.desde && iso<k.hasta) || null; }
+  window.arCmvRango = (d,h)=>arCmvRango(d,h);
   function arCmvRango(desde, hasta){
     const D = arState.cmvData, out = { total:0, real:0, teo:0, sinRec:0, personal:0, ap:{ si:0, compras:0, sf:0, fuga:0 }, diasReal:0, comps:new Set(), rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() };
     if(!D) return out;
@@ -26727,12 +26748,14 @@ async function lfQuitarProveedorIns(id){
     const CM = arState.cmvOn!==false ? arState.cmvData : null;
     const prorr = [];
     const cat = c=>{ if(!cats.has(c)) cats.set(c, { name:c, total:0, fact:0, subs:new Map(), subsFact:new Map(), n:0 }); return cats.get(c); };
+    const PERC = !!arState.percibido; // 11/12/2026 — Estado de resultados percibido: lo PAGADO en el período, entero
     arState.ordenes.forEach(o=>{
-      const v = arGastoEnRango(o, desde, hasta), f = typeof arFechaImput==="function" ? arFechaImput(o) : o.fecha_comprobante;
-      const fa = (f>=desde && f<=hasta) ? arImporteOrden(o) : 0;
+      const pag = PERC ? ((o.estado==="Pagado" && o.fecha_pago && o.fecha_pago>=desde && o.fecha_pago<=hasta) ? arImporteOrden(o) : 0) : 0;
+      const v = PERC ? pag : arGastoEnRango(o, desde, hasta), f = typeof arFechaImput==="function" ? arFechaImput(o) : o.fecha_comprobante;
+      const fa = PERC ? pag : (f>=desde && f<=hasta) ? arImporteOrden(o) : 0;
       if(!v && !fa) return;
       let partes = arPartesOrden(o), fm = 0;
-      const om = arMercOrden(o, CM);
+      const om = PERC ? null : arMercOrden(o, CM);
       if(om){ fm = om.fm; partes = om.partes; if(om.sinItems && fa) mercEnteras.push(o); }
       else if(CM && fa && !CM.conItems.has(o.id) && CM.conceptosMerc.has((o.concepto||"").trim())) mercSinItems.push(o);
       mercCompras += v*fm;
@@ -26746,11 +26769,11 @@ async function lfQuitarProveedorIns(id){
       });
       total += v*(1-fm); fact += fa*(1-fm);
       const tg = arTipoGasto(o);
-      if(tg!=="puntual") prorr.push({ o, tg, imp:v*(1-fm), fact:fa*(1-fm), monto:arImporteOrden(o)*(1-fm), cubre:arCubre(o) });
+      if(tg!=="puntual" && !PERC) prorr.push({ o, tg, imp:v*(1-fm), fact:fa*(1-fm), monto:arImporteOrden(o)*(1-fm), cubre:arCubre(o) });
     });
     // categorías que sólo tienen facturado (todo imputado a otro período) quedan con total 0: se muestran igual en el detalle
     let cmv = null;
-    if(CM){
+    if(CM && !PERC){
       cmv = arCmvRango(desde, hasta);
       if(cmv.total){ const C = cat(AR_CMV_CAT); C.cmv = true; C.cmvReal = cmv.real; C.cmvTeo = cmv.teo + cmv.sinRec; C.total += cmv.total; C.fact += cmv.total; cmv.rubros.forEach((v,k)=>{ C.subs.set(k,v); C.subsFact.set(k,v); }); total += cmv.total; fact += cmv.total; }
       /* 25/11/2026 — Consumo Personal (comida del personal, cargada en Stock › Consumo Personal):
@@ -28102,6 +28125,9 @@ const AR_REG = "Regularizador de mov. por error";
     { const D = G.cats.get("Gastos Bancarios");
       if(D) [...new Set([...D.subs.keys(), ...(D.subsFact?[...D.subsFact.keys()]:[])])].filter(esDC).forEach(rb=>{
         const v = D.subs.get(rb)||0, f = D.subsFact ? (D.subsFact.get(rb)||0) : 0, A = cat(CAT_DC), k = "Banco Galicia (67%; el 33% es pago a cuenta de Ganancias)";
+        if(v && arState.percibido){ // percibido: sale todo de la cuenta (el 33% en su propio renglón)
+          const kg = "Pago a cuenta de Ganancias (33%) · Banco Galicia";
+          A.subs.set(k, (A.subs.get(k)||0) + v*(1-DC_GANANCIAS)); A.subs.set(kg, (A.subs.get(kg)||0) + v*DC_GANANCIAS); A.total += v; D.total -= v; D.subs.delete(rb); A.n = Math.max(A.n,1); return; }
         if(v){ A.subs.set(k, (A.subs.get(k)||0) + v*(1-DC_GANANCIAS)); A.total += v*(1-DC_GANANCIAS); D.total -= v; G.total -= v*DC_GANANCIAS; D.subs.delete(rb); }
         if(f){ A.subsFact.set(k, (A.subsFact.get(k)||0) + f*(1-DC_GANANCIAS)); A.fact += f*(1-DC_GANANCIAS); D.fact -= f; if(G.fact!=null) G.fact -= f*DC_GANANCIAS; D.subsFact.delete(rb); }
         A.n = Math.max(A.n, 1); });
@@ -28115,11 +28141,12 @@ const AR_REG = "Regularizador de mov. por error";
     const sumar = (C, k, v)=>{ if(Math.abs(v)<=0.004) return; const I = cat(C); I.subs.set(k, (I.subs.get(k)||0) + v); I.subsFact.set(k, (I.subsFact.get(k)||0) + v); I.total += v; I.fact += v; I.n = Math.max(I.n,1); G.total += v; if(G.fact!=null) G.fact += v; };
     M.iibb.forEach((v,k)=>sumar(CAT_IIBB, k, v));
     sumar(CAT_DC, "Mercado Pago (67%; el 33% es pago a cuenta de Ganancias)", M.dc);
+    if(arState.percibido) sumar(CAT_DC, "Pago a cuenta de Ganancias (33%) · Mercado Pago", M.dcGan);
     M.imp.forEach((v,k)=>sumar(CAT_IMP, k, v));
     G.mp = M;
     /* 09/12/2026 — todos los impuestos en una sola categoría "Impuestos" (pedido de Pancho); al expandir, un renglón por
        impuesto. El detalle por origen (DJ, Mercado Pago, órdenes) sigue en Ventas › Mercado Pago. */
-    const tipoImp = (cat, rb)=> cat===CAT_IIBB ? "Ingresos Brutos" : cat===CAT_DC ? "Impuesto a los débitos y créditos (67%)"
+    const tipoImp = (cat, rb)=> cat===CAT_IIBB ? "Ingresos Brutos" : cat===CAT_DC ? (/pago a cuenta de ganancias \(33%\)/i.test(rb) ? "Débitos y créditos · pago a cuenta de Ganancias (33%)" : "Impuesto a los débitos y créditos (67%)")
       : /^iva\b/i.test(rb) ? "IVA" : /^retenciones impositivas/i.test(rb) ? "Retenciones impositivas" : /mercado pago/i.test(rb) ? "Otros impuestos · Mercado Pago" : rb.replace(/\s*\(órdenes\)$/,"");
     // 09/12/2026 — sin IIBB/IVA/retenciones, "Impuestos y Servicios" sólo tiene servicios: se muestra como "Servicios"
     const SV = G.cats.get("Impuestos y Servicios");
@@ -28977,6 +29004,261 @@ const AR_REG = "Regularizador de mov. por error";
 
     body.innerHTML = acc + efHtml + qrHtml + trHtml + mpHtml + tjHtml;
   };
+})();
+</script>
+
+<style>
+  /* ===== Estado de resultados · lo percibido (11/12/2026) ===== */
+  .erp-mes{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:4px}
+  .erp-mes button{border:none;background:transparent;width:30px;height:30px;border-radius:8px;cursor:pointer;color:var(--navy);font-size:16px;font-weight:800}
+  .erp-mes button:hover{background:#F0F3FA} .erp-mes button:disabled{opacity:.3;cursor:default}
+  .erp-mes b{min-width:150px;text-align:center;font-size:14px;color:var(--navy)}
+  .erp-mes small{display:block;font-size:10.5px;color:var(--text-3);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+  .erp-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:start}
+  @media(max-width:1100px){.erp-grid{grid-template-columns:1fr}}
+  .erp-card{background:#fff;border:1px solid var(--border);border-radius:16px;padding:18px 20px;margin-bottom:16px}
+  .erp-card h3{margin:0 0 4px;font-size:15px;color:var(--navy);display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+  .erp-card h3 .sub{font-size:12px;color:var(--text-3);font-weight:600}
+  .erp-line{display:grid;grid-template-columns:18px minmax(0,1fr) 150px;gap:8px;align-items:center;padding:9px 6px;border-bottom:1px solid #EEF1F6;font-size:13px}
+  .erp-line .nm{font-weight:700;color:var(--navy)} .erp-line .nm small{display:block;font-size:11px;color:var(--text-3);font-weight:600;margin-top:1px}
+  .erp-line .mt{text-align:right;font-variant-numeric:tabular-nums;font-weight:800;color:var(--navy);white-space:nowrap}
+  .erp-line.big{font-size:14.5px;padding:12px 6px} .erp-line.big .mt{font-size:15px}
+  .erp-line.saldo{background:#F6F8FC;border-radius:10px;border-bottom:none;margin:4px 0}
+  .erp-line.util{background:#EEF7F1;border-radius:10px;border-bottom:none;margin:8px 0 4px} .erp-line.util.neg{background:#FDEFEE}
+  .erp-line.res{background:linear-gradient(135deg,#1B2B5B 0%,#2B437F 100%);border-radius:12px;border-bottom:none;margin-top:6px}
+  .erp-line.res .nm,.erp-line.res .mt,.erp-line.res .nm small{color:#fff} .erp-line.res .nm small{opacity:.75}
+  .erp-line .neg{color:#B42318}
+  .erp-item .erp-line{cursor:pointer} .erp-item .chev{color:var(--text-3);transition:transform .15s;display:inline-block}
+  .erp-item.open > .erp-line .chev{transform:rotate(90deg)}
+  .erp-subs{display:none;padding:2px 0 8px 26px} .erp-item.open > .erp-subs{display:block}
+  .erp-sub{display:grid;grid-template-columns:minmax(0,1fr) 60px 140px;gap:8px;padding:5px 6px;font-size:12.5px;color:var(--text-2);border-bottom:1px dashed #EEF1F6}
+  .erp-sub .pc{text-align:right;color:var(--text-3);font-size:11.5px} .erp-sub .mt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .erp-sub small{display:block;font-size:10.8px;color:var(--text-3)}
+  .erp-subcat{margin:2px 0} .erp-subcat > .erp-sub{cursor:pointer;font-weight:700;color:var(--navy)} .erp-subcat .erp-subs2{display:none;padding-left:16px} .erp-subcat.open .erp-subs2{display:block}
+  .erp-def{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .erp-def input{width:150px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;text-align:right}
+  .erp-def button,.erp-btn{border:none;background:var(--navy);color:#fff;border-radius:9px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+  .erp-btn.sec{background:#F0F3FA;color:var(--navy)}
+  .erp-div table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  .erp-div th{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);text-align:right;padding:6px;border-bottom:1px solid var(--border)} .erp-div th.l,.erp-div td.l{text-align:left}
+  .erp-div td{padding:8px 6px;text-align:right;border-bottom:1px solid #EEF1F6;font-variant-numeric:tabular-nums}
+  .erp-fin{display:grid;grid-template-columns:1fr;gap:4px;margin:6px 0 4px} .erp-fin > div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .erp-fin > div{background:#F6F8FC;border-radius:12px;padding:10px 12px;min-width:0} .erp-fin .op{background:none;padding:0 12px;font-weight:800;color:var(--text-3);justify-content:center!important;line-height:1}
+  .erp-fin .lbl{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)}
+  .erp-fin .val{font-size:15px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .erp-fin .hl{background:linear-gradient(135deg,#1B2B5B 0%,#2B437F 100%)} .erp-fin .hl .lbl{color:rgba(255,255,255,.75)} .erp-fin .hl .val{color:#fff}
+  .erp-comp{background:#FBFAF6;border:1px solid #ECE6D6;border-radius:16px;padding:18px 20px;margin-bottom:16px}
+  .erp-comp > h3{margin:0 0 2px;font-size:15px;color:#5B4A1E} .erp-comp > .sub{font-size:12px;color:#8A7A50;margin-bottom:12px}
+  .erp-cgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}
+  .erp-cbox{background:#fff;border:1px solid #ECE6D6;border-radius:12px;padding:12px 14px;min-width:0}
+  .erp-cbox h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#5B4A1E}
+  .erp-kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:5px 0;border-bottom:1px dashed #EEE8D8}
+  .erp-kv span{color:var(--text-2);min-width:0} .erp-kv span small{display:block;font-size:10.8px;color:var(--text-3)} .erp-kv b{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--navy)}
+  .erp-kv.tot{border-bottom:none;border-top:1px solid #DCD3BA;margin-top:4px;padding-top:7px}
+  .erp-ord{font-size:12px;padding:6px 0;border-bottom:1px dashed #EEE8D8} .erp-ord .h{display:flex;justify-content:space-between;gap:10px}
+  .erp-ord .h span{font-weight:700;color:var(--navy);min-width:0} .erp-ord .h b{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .erp-ord .n{color:var(--text-3);font-size:11.5px;margin-top:1px;line-height:1.45}
+  .erp-note{font-size:11.5px;color:var(--text-3);line-height:1.55;margin-top:10px}
+  .erp-warn{background:#FFF8EC;border:1px solid #F5DDB0;border-radius:10px;padding:8px 12px;font-size:12px;color:#8A4B00;margin:8px 0;line-height:1.5}
+  .erp-empty{font-size:12.5px;color:var(--text-3);padding:6px 0}
+</style>
+<script>
+/* =====================================================================
+   ESTADO DE RESULTADOS · LO PERCIBIDO (11/12/2026, definido con Pancho)
+   Mensual. Todo en base a lo PERCIBIDO (lo que entró y salió), no a lo devengado:
+     Saldo inicial del mes (el saldo final del mes anterior; el primer mes lo carga Pancho, tabla lf_er_cfg)
+     + Ventas totales      = lo cobrado en el mes (Movimientos de caja de ATC, corte 05:00) + regularizadores de caja.
+                             Sub-categorías: las de siempre (Cat. 1 de Compras-Ventas) + "diferencia con lo cobrado"
+                             (señas y saldos cobrados en otro mes) para que sume lo percibido.
+     + Otros ingresos      = fuera de la operación: rendimientos de Mercado Pago.
+     − Gastos totales      = órdenes de pago PAGADAS en el mes (fecha de pago), enteras: sin prorrateos, sin CMV ni stock,
+                             + comisiones e impuestos debitados por Mercado Pago en el mes. Débitos y créditos completo
+                             (67% impuesto + 33% pago a cuenta de Ganancias, en renglones separados).
+     − Otros gastos        = por ahora vacío (se define más adelante).
+     = Utilidad del período;  Resultado = Saldo inicial + Utilidad
+     Distribución entre socios: regla de Configuración › Socios aplicada sobre el RESULTADO (múltiplo de $1.000.000
+     inmediatamente inferior, dejando siempre al menos $1.000.000). Saldo final = Resultado − distribución.
+   Información complementaria (no forma parte del resultado): mercadería pagada vs consumida, stock inmovilizado al
+   último conteo, gastos de mantenimiento / estructurales con sus notas y pagos que cubren varios meses.
+   ===================================================================== */
+(function(){
+  if(typeof AR_SITE==="undefined" || AR_SITE.pre!=="lf") return;
+  const ERP = window.erpState = { mes:null, cfg:null, cfgLeido:false, comps:null, open:new Set(), cache:new Map(), editSaldo:false };
+  const money = v=>arMoney(Math.round((Number(v)||0)*100)/100, 2), paren = v=>"("+money(Math.abs(v))+")";
+  const esc = arEsc;
+  const MESES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  const mesTxt = m=>{ const [y,mm] = m.split("-").map(Number); return MESES[mm-1]+" "+y; };
+  const mesAdd = (m, n)=>{ const [y,mm] = m.split("-").map(Number); const d = new Date(y, mm-1+n, 1); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+  const CAT_ESTRUCT = "Mantenimiento estructural y equipamiento";
+
+  /* ---------- cálculo de un mes ---------- */
+  function calcMes(m){
+    if(ERP.cache.has(m)) return ERP.cache.get(m);
+    const desde = m+"-01", hasta = arMonthEnd(desde);
+    // ventas percibidas
+    const V = arVentasRango(desde, hasta);
+    let cobros = 0, regs = 0;
+    Object.values(V.ff||{}).forEach(x=>{ cobros += x.cobros; regs += x.regE + x.regS; });
+    const grupos = arOrdenarGrupos([...V.grupos.values()]).map(g=>({ name:g.name, total:g.total, subs:[...g.subs.entries()].sort((a,b)=>b[1]-a[1]) }));
+    const ajuste = cobros - V.total;
+    const ventas = { total:cobros + regs, cobros, devengado:V.total, ajuste, regs, grupos };
+    // gastos percibidos (pagados en el mes)
+    arState.percibido = true;
+    let G; try{ G = arGastosRango(desde, hasta); } finally { arState.percibido = false; }
+    const cats = [...G.cats.values()].filter(c=>Math.abs(c.total)>0.004).sort((a,b)=>b.total-a.total)
+      .map(c=>({ name:c.name, total:c.total, hint:c.hintTxt||"", subs:[...c.subs.entries()].filter(x=>Math.abs(x[1])>0.004).sort((a,b)=>b[1]-a[1]) }));
+    const gastos = { total:cats.reduce((a,c)=>a+c.total,0), cats };
+    // otros ingresos / gastos
+    const M = typeof window.mpErRango==="function" ? mpErRango(desde, hasta) : null;
+    const otrosIng = { total:0, subs:[] };
+    if(M && Math.abs(M.rend)>0.004){ otrosIng.total += M.rend; otrosIng.subs.push(["Rendimientos · Mercado Pago", M.rend]); }
+    const otrosGas = { total:0, subs:[] };
+    const util = ventas.total + otrosIng.total - gastos.total - otrosGas.total;
+    const r = { m, desde, hasta, ventas, gastos, otrosIng, otrosGas, util, enCurso: hasta >= arToday() };
+    ERP.cache.set(m, r);
+    return r;
+  }
+  const distribuir = res=>arDividendos(res);   // misma regla de Configuración › Socios
+  // saldo inicial de un mes: cadena desde el mes de arranque (lf_er_cfg)
+  function saldoInicial(m){
+    const c = ERP.cfg; if(!c) return null;
+    const ini = String(c.mes_inicio).slice(0,7); if(m < ini) return null;
+    let s = Number(c.saldo_inicial)||0;
+    for(let k = ini; k < m; k = mesAdd(k,1)){ const r = calcMes(k), res = s + r.util; s = res - distribuir(res).distrib; }
+    return s;
+  }
+
+  /* ---------- carga ---------- */
+  async function cargar(force){
+    const st = document.getElementById("erpStatus");
+    if(st) st.innerHTML = `<span class="ar-dot load"></span>Leyendo ventas, órdenes de pago, Mercado Pago y stock…`;
+    await arLoadAll(!!force);
+    const [cfg, comps] = await Promise.all([
+      sb.from("lf_er_cfg").select("*").eq("id",1).maybeSingle().then(r=>r.data||null, ()=>null),
+      sb.from("lf_stock_computos").select("id,desde,hasta,confirmado_fecha,resultado").order("hasta").then(r=>r.data||[], ()=>[])
+    ]);
+    ERP.cfg = cfg; ERP.cfgLeido = true; ERP.comps = comps; ERP.cache.clear();
+  }
+  window.erpOnOpen = async function(force){
+    if(!ERP.mes){ ERP.mes = mesAdd(arToday().slice(0,7), -1); }
+    try{ await cargar(force); }catch(e){ const b = document.getElementById("erpBody"); if(b) b.innerHTML = `<div class="ar-warn">No se pudieron leer los datos: ${esc(e.message||e)}</div>`; return; }
+    erpRender();
+  };
+  window.erpMes = function(n){ ERP.mes = mesAdd(ERP.mes, n); ERP.editSaldo = false; erpRender(); };
+  window.erpToggle = function(el){ const it = el.closest("[data-k]"); const k = it.dataset.k; it.classList.toggle("open"); if(it.classList.contains("open")) ERP.open.add(k); else ERP.open.delete(k); };
+  window.erpEditarSaldo = function(){ ERP.editSaldo = true; erpRender(); setTimeout(()=>{ const i = document.getElementById("erpSaldoIn"); if(i) i.focus(); }, 30); };
+  window.erpGuardarSaldo = async function(){
+    const i = document.getElementById("erpSaldoIn"); if(!i) return;
+    const v = typeof parseDecimalCosteo==="function" ? parseDecimalCosteo(i.value) : Number(String(i.value).replace(/\./g,"").replace(",","."));
+    if(!isFinite(v)){ showToast("Ingresá un monto válido", "warn"); return; }
+    const fila = { id:1, mes_inicio:ERP.mes+"-01", saldo_inicial:v, actualizado_por:(typeof currentPerfil!=="undefined"&&currentPerfil)?currentPerfil.nombre:null, actualizado_at:new Date().toISOString() };
+    const { error } = await sb.from("lf_er_cfg").upsert(fila);
+    if(error){ showToast("No se pudo guardar el saldo inicial: "+error.message, "warn"); return; }
+    try{ await sb.from("lf_historial").insert({ usuario_id:currentPerfil?currentPerfil.id:null, usuario_nombre:currentPerfil?currentPerfil.nombre:"—", accion:"Definió el saldo inicial del Estado de resultados", detalle:mesTxt(ERP.mes)+" · "+money(v), modulo:"ventas" }); }catch(e){}
+    ERP.cfg = fila; ERP.editSaldo = false; ERP.cache.clear(); showToast("Saldo inicial de "+mesTxt(ERP.mes)+" guardado"); erpRender();
+  };
+  window.erpCancelarSaldo = function(){ ERP.editSaldo = false; erpRender(); };
+
+  /* ---------- render ---------- */
+  const line = (cls, nm, sub, mt, extra)=>`<div class="erp-line ${cls||""}"><span></span><span class="nm">${nm}${sub?`<small>${sub}</small>`:""}</span><span class="mt">${mt}</span>${extra||""}</div>`;
+  function bloque(k, nm, sub, total, subsHtml, gasto){
+    const open = ERP.open.has(k);
+    return `<div class="erp-item${open?" open":""}" data-k="${esc(k)}"><div class="erp-line big" onclick="erpToggle(this)"><span class="chev">▸</span><span class="nm">${nm}${sub?`<small>${sub}</small>`:""}</span><span class="mt ${gasto&&total>0.004?"":""}">${gasto?paren(total):money(total)}</span></div><div class="erp-subs">${subsHtml||`<div class="erp-empty">Sin movimientos.</div>`}</div></div>`;
+  }
+  const sub = (nm, v, base, gasto, small)=>`<div class="erp-sub"><span>${esc(nm)}${small?`<small>${small}</small>`:""}</span><span class="pc">${base?arPct(v, base):""}</span><span class="mt">${gasto?paren(v):money(v)}</span></div>`;
+  function subCat(k, nm, v, base, subs, hint){
+    const open = ERP.open.has(k);
+    return `<div class="erp-subcat${open?" open":""}" data-k="${esc(k)}"><div class="erp-sub" onclick="erpToggle(this)"><span>▸ ${esc(nm)}${hint?`<small>${esc(hint)}</small>`:""}</span><span class="pc">${arPct(v, base)}</span><span class="mt">${paren(v)}</span></div>
+      <div class="erp-subs2">${subs.map(s=>sub(s[0], s[1], v, true)).join("")}</div></div>`;
+  }
+
+  window.erpRender = function(){
+    const body = document.getElementById("erpBody"), bar = document.getElementById("erpBar"); if(!body) return;
+    const m = ERP.mes, hoyM = arToday().slice(0,7);
+    if(bar) bar.innerHTML = `<div class="erp-mes"><button type="button" onclick="erpMes(-1)" title="Mes anterior">‹</button><b><small>Período</small>${mesTxt(m)}</b><button type="button" onclick="erpMes(1)" ${m>=hoyM?"disabled":""} title="Mes siguiente">›</button></div>
+      <div class="ar-spacer"></div><button type="button" class="ar-btn-ref" title="Volver a leer los datos" onclick="erpOnOpen(true)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>`;
+    const st = document.getElementById("erpStatus");
+    const V = arState.ventas;
+    if(st) st.innerHTML = `<span class="ar-dot ${arState.gastosErr||arState.ventasErr?"warn":"ok"}"></span>${arState.gastosErr?esc(arState.gastosErr)+" · ":""}${V?`Ventas ATC hasta el ${arDMY(V.maxISO)}`:"Sin ventas"} · ${arState.ordenes.length} órdenes de pago · Mercado Pago ${window.mpState&&mpState.setl?"al día":"—"}`;
+    const r = calcMes(m), si = saldoInicial(m), cfgIni = ERP.cfg ? String(ERP.cfg.mes_inicio).slice(0,7) : null;
+    const base = r.ventas.total;
+    // Saldo inicial
+    let siHtml;
+    if(ERP.editSaldo){
+      siHtml = `<div class="erp-line saldo big"><span></span><span class="nm">Saldo inicial del período<small>${cfgIni && cfgIni!==m?`Hoy el arranque es ${mesTxt(cfgIni)}: si lo cambiás, ${mesTxt(m)} pasa a ser el primer mes.`:`Primer mes del análisis: los siguientes toman el saldo final del anterior.`}</small></span>
+        <span class="erp-def"><input id="erpSaldoIn" type="text" inputmode="decimal" placeholder="$ 0,00" value="${si!=null&&cfgIni===m?String(si).replace(".",","):""}" onkeydown="if(event.key==='Enter')erpGuardarSaldo()"><button type="button" onclick="erpGuardarSaldo()">Guardar</button><button type="button" class="erp-btn sec" onclick="erpCancelarSaldo()">Cancelar</button></span></div>`;
+    } else if(si==null){
+      siHtml = `<div class="erp-line saldo big"><span></span><span class="nm">Saldo inicial del período<small>${cfgIni?`El análisis arranca en ${mesTxt(cfgIni)}.`:"Todavía no se definió el saldo inicial del primer mes."}</small></span><span class="erp-def"><button type="button" onclick="erpEditarSaldo()">Definir saldo inicial</button></span></div>`;
+    } else {
+      siHtml = `<div class="erp-line saldo big"><span></span><span class="nm">Saldo inicial del período<small>${cfgIni===m?`cargado${ERP.cfg.actualizado_por?" por "+esc(ERP.cfg.actualizado_por):""} · primer mes del análisis <a href="#" onclick="erpEditarSaldo();return false">editar</a>`:`saldo final de ${mesTxt(mesAdd(m,-1))}`}</small></span><span class="mt">${money(si)}</span></div>`;
+    }
+    // Ventas
+    const vSubs = r.ventas.grupos.map(g=>sub(g.name, g.total, base)).join("")
+      + (Math.abs(r.ventas.ajuste)>0.004 ? sub("Diferencia con lo vendido", r.ventas.ajuste, base, false, "señas y saldos cobrados en otro mes, devoluciones: lleva lo vendido a lo cobrado") : "")
+      + (Math.abs(r.ventas.regs)>0.004 ? sub("Regularizadores de caja", r.ventas.regs, base, false, "correcciones de caja en ATC") : "");
+    const gSubs = r.gastos.cats.map(c=>subCat("g:"+c.name, c.name, c.total, r.gastos.total, c.subs, c.hint)).join("");
+    const res = si!=null ? si + r.util : null;
+    const erHtml = `<div class="erp-card"><h3>Estado de resultados <span class="sub">lo percibido · ${mesTxt(m)}${r.enCurso?" · mes en curso":""}</span></h3>
+      ${siHtml}
+      ${bloque("v", "Ventas totales", `lo cobrado en el mes (${arDMY(r.desde)} al ${arDMY(r.hasta)}, jornadas de 05:00 a 04:59)`, r.ventas.total, vSubs)}
+      ${bloque("oi", "Otros ingresos", "fuera de la operación del club", r.otrosIng.total, r.otrosIng.subs.map(s=>sub(s[0], s[1], r.otrosIng.total)).join(""))}
+      ${bloque("g", "Gastos totales", "órdenes de pago pagadas en el mes + débitos de Mercado Pago", r.gastos.total, gSubs, true)}
+      ${bloque("og", "Otros gastos", "fuera de la operación del club · a definir", r.otrosGas.total, `<div class="erp-empty">Todavía no hay gastos definidos para esta categoría.</div>`, true)}
+      <div class="erp-line util big ${r.util<0?"neg":""}"><span></span><span class="nm">Utilidad del período<small>ventas + otros ingresos − gastos − otros gastos${base?` · ${arPct(r.util, base)} de las ventas`:""}</small></span><span class="mt ${r.util<0?"neg":""}">${money(r.util)}</span></div>
+      <div class="erp-line res big"><span></span><span class="nm">Resultado<small>saldo inicial + utilidad del período</small></span><span class="mt">${res==null?"—":money(res)}</span></div>
+      <div class="erp-note">Tocá cada línea para ver su detalle. Lo percibido: las ventas son lo que efectivamente se cobró y los gastos lo que efectivamente se pagó en el mes (fecha de pago de la orden), sin prorrateos ni costo de mercadería: eso se muestra aparte, en la información complementaria.${r.enCurso?" <b>El mes está en curso.</b>":""}</div></div>`;
+    // Distribución
+    const soc = arState.socios||[], sumP = soc.reduce((a,x)=>a+Number(x.porcentaje||0),0);
+    let divHtml;
+    if(res==null) divHtml = `<div class="erp-card erp-div"><h3>Distribución entre socios</h3><div class="erp-empty">Se calcula sobre el Resultado: falta definir el saldo inicial.</div></div>`;
+    else {
+      const D = distribuir(res);
+      divHtml = `<div class="erp-card erp-div"><h3>Distribución entre socios <span class="sub">regla de Configuración › Socios, sobre el Resultado</span></h3>
+        <div class="erp-fin"><div><div class="lbl">Resultado</div><div class="val">${money(res)}</div></div><div class="op">−</div><div><div class="lbl">A distribuir</div><div class="val">${money(D.distrib)}</div></div><div class="op">=</div><div class="hl"><div class="lbl">Saldo final</div><div class="val">${money(D.saldo)}</div></div></div>
+        ${!soc.length?`<div class="erp-warn">No hay socios cargados: Configuración › Socios.</div>`:Math.abs(sumP-100)>0.001?`<div class="erp-warn">Los porcentajes de los socios suman ${sumP.toLocaleString("es-AR")}%.</div>`:""}
+        ${soc.length?`<table><thead><tr><th class="l">Socio</th><th>%</th><th>Dividendo</th></tr></thead><tbody>${soc.map(s=>`<tr><td class="l">${esc(s.nombre)}</td><td>${Number(s.porcentaje||0).toLocaleString("es-AR",{maximumFractionDigits:2})}%</td><td>${money(D.distrib*(Number(s.porcentaje)||0)/100)}</td></tr>`).join("")}</tbody></table>`:""}
+        <div class="erp-note">${D.distrib?"Se reparte el múltiplo de $1.000.000 inmediatamente inferior al Resultado, dejando siempre al menos $1.000.000 en la empresa.":"El Resultado no alcanza $2.000.000: no se distribuye."} El <b>saldo final</b> es lo que queda en la empresa y pasa a ser el saldo inicial de ${mesTxt(mesAdd(m,1))}.</div></div>`;
+    }
+    body.innerHTML = `<div class="erp-grid"><div>${erHtml}</div><div>${divHtml}</div></div>` + complementaria(r);
+  };
+
+  /* ---------- información complementaria ----------
+     11/12/2026 (Pancho): todo lo pagado YA está en el estado de resultados; esta tarjeta sólo EXPLICA:
+     · mercadería pagada vs consumida → la diferencia es lo que quedó en stock (el remanente; no se repite aparte);
+     · gastos de mantenimiento estructural y equipamiento: qué se hizo (observaciones de cada orden);
+     · pagos que cubren varios meses: por qué un mes carga un gasto de todo el año/semestre.
+     Los gastos generales operativos (jardinería, fumigación, limpieza…) son del período y no se explican acá. */
+  function complementaria(r){
+    const { desde, hasta } = r;
+    const pagadas = arState.ordenes.filter(o=>o.estado==="Pagado" && o.fecha_pago && o.fecha_pago>=desde && o.fecha_pago<=hasta);
+    // 1) mercadería: pagado vs consumido (la diferencia es el remanente en stock)
+    const CM = arState.cmvData;
+    let merc = `<div class="erp-empty">El costo de mercadería no está disponible${arState.cmvErr?` (${esc(arState.cmvErr)})`:""}.</div>`;
+    if(CM && typeof window.arCmvRango==="function"){
+      let pag = 0;
+      pagadas.forEach(o=>{ const om = typeof arMercOrden==="function" ? arMercOrden(o, CM) : null; const imp = Number(o.monto)||0;
+        if(om) pag += imp*om.fm; else if(CM.conceptosMerc && CM.conceptosMerc.has((o.concepto||"").trim())) pag += imp; });
+      const cm = arCmvRango(desde, hasta), cons = cm.total + (cm.personal||0), dif = pag - cons;
+      merc = `<div class="erp-kv"><span>Mercadería pagada en el mes<small>órdenes pagadas, parte mercadería (ya está en Gastos)</small></span><b>${money(pag)}</b></div>
+        <div class="erp-kv"><span>Mercadería consumida en el mes<small>${cm.diasReal?`medido con conteos ${money(cm.real)} · teórico ${money(cm.teo+cm.sinRec)}`:"teórico: ventas × receta"}${cm.personal?` · personal ${money(cm.personal)}`:""}</small></span><b>${money(cons)}</b></div>
+        <div class="erp-kv tot"><span>${dif>=0?"Quedó en stock (pagado y todavía no consumido)":"Salió de stock (consumido, pagado en meses anteriores)"}</span><b>${money(Math.abs(dif))}</b></div>`;
+    }
+    // 2) mantenimiento estructural y equipamiento
+    const nota = o=>o.notas ? esc(String(o.notas)).slice(0,240) : `<i>sin observaciones en la orden: conviene completarlas</i>`;
+    const est = pagadas.filter(o=>(o.concepto||"").trim()===CAT_ESTRUCT).sort((a,b)=>Number(b.monto)-Number(a.monto));
+    const tot = est.reduce((a,o)=>a+(Number(o.monto)||0),0);
+    const estHtml = est.length ? est.map(o=>`<div class="erp-ord"><div class="h"><span>${esc(o.proveedor||"—")} · ${esc(o.rubro||"")}</span><b>${money(o.monto)}</b></div><div class="n">${esc(o.id)} · pagada ${arDMY(o.fecha_pago)} · ${nota(o)}</div></div>`).join("")
+      + `<div class="erp-kv tot"><span>Total del mes</span><b>${money(tot)}</b></div>` : `<div class="erp-empty">Sin órdenes de mantenimiento estructural o equipamiento pagadas en el mes.</div>`;
+    // 3) pagos que cubren varios meses
+    const varios = pagadas.filter(o=>{ const t = typeof arTipoGasto==="function" ? arTipoGasto(o) : "puntual"; return t==="semestral" || t==="anual"; });
+    const variosHtml = varios.length ? varios.map(o=>{ const c = typeof window.arCubre==="function" ? arCubre(o) : null; return `<div class="erp-ord"><div class="h"><span>${esc(o.proveedor||"—")} · ${esc(arTipoGasto(o))}</span><b>${money(o.monto)}</b></div><div class="n">${esc(o.concepto||"")} › ${esc(o.rubro||"")}${c?` · cubre del ${arDMY(c[0])} al ${arDMY(c[1])}`:""}</div></div>`; }).join("") : `<div class="erp-empty">Ninguna orden pagada en el mes cubre varios meses.</div>`;
+    return `<div class="erp-comp"><h3>Información complementaria</h3><div class="sub">Todo lo pagado en ${mesTxt(r.m)} ya está en el estado de resultados. Acá se explica qué parte no se consumió en el mes o por qué un gasto es mayor de lo habitual.</div>
+      <div class="erp-cgrid">
+        <div class="erp-cbox"><h4>Mercadería: pagado vs consumido</h4>${merc}</div>
+        <div class="erp-cbox"><h4>Mantenimiento estructural y equipamiento</h4>${estHtml}<div class="erp-note">Obras, mejoras edilicias, equipamiento e instalaciones: se pagan en un mes pero se aprovechan durante mucho tiempo.</div></div>
+        <div class="erp-cbox"><h4>Pagos que cubren varios meses</h4>${variosHtml}<div class="erp-note">Proveedores semestrales o anuales (ej. seguros): se pagan en este mes pero corresponden a todo el período que cubren.</div></div>
+      </div></div>`;
+  }
 })();
 </script>
 
