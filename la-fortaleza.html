@@ -28458,8 +28458,10 @@ const AR_REG = "Regularizador de mov. por error";
 (function(){
   if(typeof AR_SITE==="undefined" || AR_SITE.pre!=="lf") return;
   const FP = window.fpState = { desde:null, hasta:null, preset:"ayer", caja:null, nave:[], gal:[], pos:[], posEst:null, loading:null, abiertos:new Set(), soloDif:false };   // 11/12: por defecto se ven todos los turnos
-  const esc = arEsc, money = v=>arMoney(v), sg = v=>(v>0.5?"+":"")+arMoney(v);
-  const near0 = v=>Math.abs(v)<0.5;
+  // 11/12/2026 — montos con 2 decimales y tolerancia de medio centavo: conciliación sin margen de error (pedido de Pancho)
+  const TOL = 0.005;
+  const esc = arEsc, money = v=>arMoney(Math.round((Number(v)||0)*100)/100, 2), sg = v=>(v>TOL?"+":"")+money(v);
+  const near0 = v=>Math.abs(v)<TOL;
   const pad = n=>String(n).padStart(2,"0");
   const hhmm = d=>d ? pad(d.getHours())+":"+pad(d.getMinutes()) : "—";
   const dLbl = iso=>{ const d = arDate(iso); return ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"][d.getDay()]+" "+arDM(iso); };
@@ -28593,9 +28595,9 @@ const AR_REG = "Regularizador de mov. por error";
   function subconjunto(target, cand, maxK){
     const C = cand.slice(0,18), sol = [];
     const dfs = (i, rest)=>{
-      if(Math.abs(rest)<0.5) return sol.length>=2;
+      if(Math.abs(rest)<TOL) return sol.length>=2;
       if(sol.length>=maxK || rest<0) return false;
-      for(let j=i;j<C.length;j++){ if(C[j].v>rest+0.5) continue; sol.push(C[j]); if(dfs(j+1, rest-C[j].v)) return true; sol.pop(); }
+      for(let j=i;j<C.length;j++){ if(C[j].v>rest+TOL) continue; sol.push(C[j]); if(dfs(j+1, rest-C[j].v)) return true; sol.pop(); }
       return false;
     };
     return dfs(0, target) ? sol.slice() : null;
@@ -28608,12 +28610,12 @@ const AR_REG = "Regularizador de mov. por error";
     // ok(a,b): la condición de cercanía de cada pasada
     const uno = ok=> B.slice().sort((x,y)=>x.ts-y.ts).forEach(b=>{
       if(b.par) return; let best = null, bd = Infinity;
-      A.forEach(a=>{ if(a.par || Math.abs(a.v-b.v)>=0.5 || !ok(a,b)) return; const d = Math.abs(a.ts-b.ts); if(d<bd){ bd = d; best = a; } });
+      A.forEach(a=>{ if(a.par || Math.abs(a.v-b.v)>=TOL || !ok(a,b)) return; const d = Math.abs(a.ts-b.ts); if(d<bd){ bd = d; best = a; } });
       if(best) unir(b,[best]);
     });
     const grupos = (unos, muchos, ok)=> unos.forEach(u=>{
       if(u.par || !(u.v>0)) return;
-      const cand = muchos.filter(m=>!m.par && m.v>0 && m.v<u.v+0.5 && ok(m,u)).sort((x,y)=>Math.abs(x.ts-u.ts)-Math.abs(y.ts-u.ts));
+      const cand = muchos.filter(m=>!m.par && m.v>0 && m.v<u.v+TOL && ok(m,u)).sort((x,y)=>Math.abs(x.ts-u.ts)-Math.abs(y.ts-u.ts));
       const L = subconjunto(u.v, cand, op.maxK); if(L) unir(u, L);
     });
     const cerca = (a,b)=>Math.abs(a.ts-b.ts)<=op.cerca, turno = (a,b)=>mismoT(a,b) || cerca(a,b), lejos = (a,b)=>turno(a,b) || Math.abs(a.ts-b.ts)<=op.lejos;
@@ -28626,8 +28628,8 @@ const AR_REG = "Regularizador de mov. por error";
   // un negativo en ATC (retiro mal cargado, devolución) que anula un cobro sin par del mismo monto y jornada: se compensan entre sí
   function anularATC(neg, pos){
     neg.forEach(n=>{ if(n.par) return;
-      const cand = pos.filter(a=>!a.par && a.jor===n.jor && a.v<=-n.v+0.5).sort((x,y)=>Math.abs(x.ts-n.ts)-Math.abs(y.ts-n.ts));
-      const uno = cand.find(a=>Math.abs(a.v+n.v)<0.5), L = uno ? [uno] : subconjunto(-n.v, cand, 4);
+      const cand = pos.filter(a=>!a.par && a.jor===n.jor && a.v<=-n.v+TOL).sort((x,y)=>Math.abs(x.ts-n.ts)-Math.abs(y.ts-n.ts));
+      const uno = cand.find(a=>Math.abs(a.v+n.v)<TOL), L = uno ? [uno] : subconjunto(-n.v, cand, 4);
       if(L){ n.par = ["corr"]; n.corr = L; L.forEach(p=>{ p.par = ["corr"]; p.corr = true; }); } });
   }
 
@@ -28679,7 +28681,7 @@ const AR_REG = "Regularizador de mov. por error";
     A.forEach(a=>a.par=null); cred.forEach(c=>c.par=null);
     cred.slice().sort((x,y)=>(x.hi-x.lo)-(y.hi-y.lo)).forEach(c=>{
       let best = null, bd = Infinity;
-      A.forEach(a=>{ if(a.par || Math.abs(a.v-c.v)>=0.5) return; if(a.ts < c.lo-30*60000 || a.ts > c.hi+30*60000) return; const d = Math.abs(a.ts-c.ts); if(d<bd){ bd = d; best = a; } });
+      A.forEach(a=>{ if(a.par || Math.abs(a.v-c.v)>=TOL) return; if(a.ts < c.lo-30*60000 || a.ts > c.hi+30*60000) return; const d = Math.abs(a.ts-c.ts); if(d<bd){ bd = d; best = a; } });
       if(best){ best.par = [c]; c.par = [best]; c.turno = best.turno; c.jor = best.jor; }
     });
     cred.forEach(c=>{ if(c.par) return; const d = new Date(c.ref ?? (c.lo + 60000)); const jor = vToISODate(vJornadaFecha(vToISODate(d).split("-").reverse().join("/"), hhmm(d))); c.jor = jor; const t = M.asignar(d.getTime(), jor); c.turno = t ? t.t : null; });
@@ -28705,7 +28707,7 @@ const AR_REG = "Regularizador de mov. por error";
     // devolución cargada en ATC cuyo reintegro en Mercado Pago cayó en otra jornada (fuera del período)
     const refs = ((window.mpState && mpState.setl) || []).filter(s=>s.transaction_type==="REFUND"), usados = new Set();
     A.filter(a=>a.v<0 && !a.par).forEach(a=>{
-      const r = refs.find(s=>!usados.has(s) && Math.abs(Number(s.transaction_amount)-a.v)<0.5 && Math.abs(Date.parse(s.transaction_date)-a.ts)<=72*3600e3 && !S.some(x=>x.s===s));
+      const r = refs.find(s=>!usados.has(s) && Math.abs(Number(s.transaction_amount)-a.v)<TOL && Math.abs(Date.parse(s.transaction_date)-a.ts)<=72*3600e3 && !S.some(x=>x.s===s));
       if(r){ usados.add(r); a.mpFuera = new Date(Date.parse(r.transaction_date)); }
     });
     const cob = (window.mpState && mpState.setl && mpState.setl.length) ? mpState.setl.reduce((a,s)=>s.transaction_date>a?s.transaction_date:a, "") : null;
