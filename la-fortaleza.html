@@ -27879,6 +27879,9 @@ const AR_REG = "Regularizador de mov. por error";
   .mp-rev-h .dt{font-size:12px;color:var(--text-2);font-weight:700;}
   .mp-rev-h .tx{font-size:11.5px;color:var(--text-3);}
   .mp-rev-h .r{margin-left:auto;}
+  .mp-sug{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:8px 0 2px;padding:9px 12px;border-radius:10px;background:#FFF8E6;border:1px solid #F5D37A;font-size:12px;line-height:1.55;color:#5C4500}
+  .mp-sug .o{display:inline-block;background:#fff;border:1px solid #F0DDA0;border-radius:6px;padding:0 6px;margin:1px 0}
+  .mp-sug button{border:0;background:#1F2A56;color:#fff;font:inherit;font-weight:700;font-size:12px;padding:6px 14px;border-radius:8px;cursor:pointer}
   .mp-rev-f{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;}
   .mp-rev-f select,.mp-rev-f input{border:1px solid var(--border);border-radius:9px;padding:7px 10px;font:inherit;font-size:12.5px;background:#fff;color:var(--navy);min-width:0;}
   .mp-rev-f input{flex:1;min-width:180px;}
@@ -28004,7 +28007,13 @@ const AR_REG = "Regularizador de mov. por error";
     // conciliación de salidas con órdenes de pago pagadas con Mercado Pago
     const sal = ev.filter(e=>e.tipo==="salida").sort((a,b)=>a.d.localeCompare(b.d));
     const usada = new Set(), ordUsada = new Map();
-    sal.forEach(e=>{ const m = mpState.marcas.get(e.sid); if(m && m.tipo==="orden" && m.orden_id){ e.orden = (arState.ordenes||[]).find(o=>String(o.id)===String(m.orden_id)) || { id:m.orden_id }; usada.add(e); ordUsada.set(String(m.orden_id), true); } });
+    sal.forEach(e=>{ const m = mpState.marcas.get(e.sid); if(m && m.tipo==="orden" && m.orden_id){
+      const ids = String(m.orden_id).split(",").map(x=>x.trim()).filter(Boolean);
+      const os = ids.map(id=>(arState.ordenes||[]).find(o=>String(o.id)===id) || { id });
+      // 14/12/2026: una salida puede pagar varias órdenes (ej. gasto partido club / tercero: $800 = OP club $400 + OP terceros $400)
+      e.orden = os.length===1 ? os[0] : { id:ids.join(" + "), proveedor:[...new Set(os.map(o=>o.proveedor).filter(Boolean))].join(" / "), fecha_pago:os[0].fecha_pago };
+      if(os.length>1) e.varias = os;
+      usada.add(e); ids.forEach(id=>ordUsada.set(id, true)); } });
     const OM = ordenesMP();
     OM.forEach(x=>{
       if(ordUsada.has(String(x.o.id))) return;
@@ -28025,6 +28034,19 @@ const AR_REG = "Regularizador de mov. por error";
           for(let k=j+1;k<m;k++) if(Math.abs(-(L[i].g+L[j].g+L[k].g) - x.monto) < 0.5){ [L[i],L[j],L[k]].forEach(e=>{ e.orden = x.o; e.multi = 3; usada.add(e); }); return; }
         } }
     });
+    {
+      const libres = OM.filter(x=>!ordUsada.has(String(x.o.id)) && !sal.some(e=>e.orden && e.orden.id===x.o.id));
+      sal.forEach(e=>{
+        if(e.orden || mpState.marcas.has(e.sid)) return;
+        const lo = arAddDays(e.d, -10), hi = arAddDays(e.d, 3), obj = -e.g;
+        const C = libres.filter(x=>x.fp>=lo && x.fp<=hi && x.monto < obj + 0.5).sort((a,b)=>Math.abs(arDays(a.fp,e.d))-Math.abs(arDays(b.fp,e.d))).slice(0, 15), n = C.length;
+        let best = null;
+        for(let i=0;i<n && !best;i++) for(let j=i+1;j<n && !best;j++){
+          if(Math.abs(C[i].monto + C[j].monto - obj) < 0.5){ best = [C[i],C[j]]; break; }
+          for(let k=j+1;k<n;k++) if(Math.abs(C[i].monto + C[j].monto + C[k].monto - obj) < 0.5){ best = [C[i],C[j],C[k]]; break; } }
+        if(best) e.sugerencia = best.map(x=>x.o);
+      });
+    }
     ev.forEach(e=>{
       const m = mpState.marcas.get(e.sid);
       if(e.tipo==="salida") e.estado = e.orden ? "orden" : (m ? m.tipo : "pendiente");
@@ -28356,6 +28378,9 @@ const AR_REG = "Regularizador de mov. por error";
         <div class="mp-rev-h"><span class="mt ${e.g<0?"neg":"pos"}" style="color:${e.g<0?"#B42318":"#137B44"}">${sg(e.g)}</span><span class="dt">${arDMY(e.d)} · ${locTs(e.ts).slice(11)}</span>
           <span class="tx">${e.tipo==="salida"?"Salida de la cuenta":"Entrada a la cuenta"}${e.pm?` · ${arEsc(e.pm)}`:""}${tx>0.5?` · impuesto débitos y créditos ${arMoney(tx)}`:""}</span>
           <span class="r mp-chip warn">Sin orden de pago</span></div>
+        ${e.sugerencia ? `<div class="mp-sug"><span><b>¿Son estas órdenes?</b> La salida coincide con la suma de ${e.sugerencia.length} órdenes pagadas con Mercado Pago:
+          ${e.sugerencia.map(o=>`<span class="o">${arEsc(o.id)} · ${arEsc(o.proveedor||"")}${o.concepto?` · ${arEsc(o.concepto)}`:""} · ${arMoney(arImporteOrden(o))}</span>`).join(" + ")} = ${arMoney(-e.g)}</span>
+          <button type="button" onclick="mpConfirmarSug(${e.id})">Confirmar</button></div>` : ""}
         <div class="mp-rev-f">
           <select onchange="mpTipoChange(this, ${e.id})">${opts(e)}</select>
           <select id="mpord_${e.id}" class="hidden">${e.tipo==="salida"?ordOpts(e):""}</select>
@@ -28374,7 +28399,7 @@ const AR_REG = "Regularizador de mov. por error";
 
     const ordenesHtml = `<div class="mp-card"><h3>Pagos de órdenes desde Mercado Pago <span class="sub">conciliados automáticamente por monto y fecha</span><span class="cnt ok">${conOrden.length}</span></h3>
       ${conOrden.length?`<div class="mp-tw"><table class="mp-t"><thead><tr><th class="l">Fecha en MP</th><th class="l">Orden</th><th class="l">Proveedor</th><th>Monto</th><th>Imp. débitos y créditos</th></tr></thead><tbody>
-        ${conOrden.map(e=>`<tr><td class="l">${arDMY(e.d)}</td><td class="l">${arEsc(e.orden.id)}${e.multi?` <small>${e.multi} pagos</small>`:""}</td><td class="l">${arEsc(e.orden.proveedor||"—")}<small>${e.orden.fecha_pago?"pagada el "+arDMY(String(e.orden.fecha_pago).slice(0,10)):""}</small></td><td class="neg">${arMoney(e.g)}</td><td>${arMoney(e.tax.dc)}</td></tr>`).join("")}
+        ${conOrden.map(e=>`<tr><td class="l">${arDMY(e.d)}</td><td class="l">${arEsc(e.orden.id)}${e.multi?` <small>${e.multi} pagos</small>`:""}${e.varias?` <small>una salida, ${e.varias.length} órdenes · <a href="#" onclick="mpDesmarcar('${arEsc(e.sid)}');return false">deshacer</a></small>`:""}</td><td class="l">${arEsc(e.orden.proveedor||"—")}<small>${e.orden.fecha_pago?"pagada el "+arDMY(String(e.orden.fecha_pago).slice(0,10)):""}</small></td><td class="neg">${arMoney(e.g)}</td><td>${arMoney(e.tax.dc)}</td></tr>`).join("")}
         </tbody><tfoot><tr><td class="l" colspan="3">Total</td><td>${arMoney(conOrden.reduce((a,e)=>a+e.g,0))}</td><td>${arMoney(conOrden.reduce((a,e)=>a+e.tax.dc,0))}</td></tr></tfoot></table></div>`
       : `<div class="mp-empty">${(arState.ordenes||[]).length?"Sin pagos de órdenes desde Mercado Pago en el período.":"Para conciliar con las órdenes de pago hace falta acceso a Pagos."}</div>`}</div>`;
 
@@ -28418,6 +28443,15 @@ const AR_REG = "Regularizador de mov. por error";
     if(error){ showToast("No se pudo guardar: "+error.message, "warn"); return; }
     mpState.marcas.set(e.sid, fila); mpState.ev = null; if(typeof arInvalidar==="function") arInvalidar();
     showToast("Movimiento clasificado: "+MARCA_LBL[tipo]); mpRender();
+  };
+  window.mpConfirmarSug = async function(id){
+    const e = modelo().ev.find(x=>x.id===id); if(!e || !e.sugerencia) return;
+    const fila = { source_id:e.sid, tipo:"orden", orden_id:e.sugerencia.map(o=>o.id).join(","), nota:"Una salida que paga varias órdenes (confirmado)",
+      marcado_por_nombre:(typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : null, marcado_at:new Date().toISOString() };
+    const { error } = await sb.from("lf_mp_marcas").upsert(fila);
+    if(error){ showToast("No se pudo guardar: "+error.message, "warn"); return; }
+    mpState.marcas.set(e.sid, fila); mpState.ev = null; if(typeof arInvalidar==="function") arInvalidar();
+    showToast("Salida conciliada con "+e.sugerencia.length+" órdenes"); mpRender();
   };
   window.mpDesmarcar = async function(sid){
     const { error } = await sb.from("lf_mp_marcas").delete().eq("source_id", sid);
