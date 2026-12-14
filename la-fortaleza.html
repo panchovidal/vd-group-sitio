@@ -11303,9 +11303,13 @@ function arPartesOrden(o){
   if(ps && ps.length){ const tot = ps.reduce((a,x)=>a+x.peso,0); if(tot>0) return ps.map(x=>({ concepto:x.concepto, rubro:x.rubro, f:x.peso/tot })); }
   return [{ concepto:o.concepto, rubro:o.rubro, f:1 }];
 }
+/* 14/12/2026 (Pancho): "Por cuenta de terceros" = pagos que hace el club por otro (Che Mono, la parte ajena de un pago
+   partido…). No son gasto del club: no entran al estado de resultados; quedan como crédito a cobrar en la cuenta Oficina. */
+function arEsTercero(o){ return /^por cuenta de terceros$/i.test(String((o&&o.concepto)||"").trim()); }
 function arGastosRango(desde, hasta){
   const cats = new Map(); let total = 0;
   arState.ordenes.forEach(o=>{
+    if(arEsTercero(o)) return;
     const v = arGastoEnRango(o, desde, hasta); if(!v) return;
     const vistas = new Set();
     arPartesOrden(o).forEach(pt=>{
@@ -26753,6 +26757,7 @@ async function lfQuitarProveedorIns(id){
     const cat = c=>{ if(!cats.has(c)) cats.set(c, { name:c, total:0, fact:0, subs:new Map(), subsFact:new Map(), n:0 }); return cats.get(c); };
     const PERC = !!arState.percibido; // 11/12/2026 — Estado de resultados percibido: lo PAGADO en el período, entero
     arState.ordenes.forEach(o=>{
+      if(arEsTercero(o)) return;
       const pag = PERC ? ((o.estado==="Pagado" && o.fecha_pago && o.fecha_pago>=desde && o.fecha_pago<=hasta) ? arImporteOrden(o) : 0) : 0;
       const v = PERC ? pag : arGastoEnRango(o, desde, hasta), f = typeof arFechaImput==="function" ? arFechaImput(o) : o.fecha_comprobante;
       const fa = PERC ? pag : (f>=desde && f<=hasta) ? arImporteOrden(o) : 0;
@@ -27124,6 +27129,7 @@ async function lfQuitarProveedorIns(id){
   function detalleGastos(desde, hasta){
     const CM = arState.cmvOn!==false ? arState.cmvData : null, map = new Map();
     arState.ordenes.forEach(o=>{
+      if(arEsTercero(o)) return;
       const v = arGastoEnRango(o, desde, hasta), f = typeof arFechaImput==="function" ? arFechaImput(o) : o.fecha_comprobante;
       const fa = (f>=desde && f<=hasta) ? arImporteOrden(o) : 0;
       if(!v && !fa) return;
@@ -29332,9 +29338,31 @@ const AR_REG = "Regularizador de mov. por error";
     }
     return out;
   }
+  /* créditos con terceros: órdenes "Por cuenta de terceros" pagadas hasta el corte, menos lo cobrado (cobro_tercero) */
+  function tercerosPend(corte){
+    const cob = new Map();
+    (ERP.ofi||[]).forEach(x=>{ if(x.tipo==="cobro_tercero" && x.orden_id && x.fecha<=corte) cob.set(x.orden_id, (cob.get(x.orden_id)||0) + (Number(x.monto)||0)); });
+    const L = (arState.ordenes||[]).filter(o=>arEsTercero(o) && o.estado==="Pagado" && o.fecha_pago && String(o.fecha_pago).slice(0,10)<=corte)
+      .map(o=>{ const m = arImporteOrden(o), c = cob.get(o.id)||0; return { o, m, c, pend:Math.round((m-c)*100)/100 }; })
+      .filter(x=>x.pend>0.005).sort((a,b)=>String(a.o.fecha_pago).localeCompare(String(b.o.fecha_pago)));
+    return { L, total:L.reduce((a,x)=>a+x.pend,0) };
+  }
+  window.erpCobroTercero = async function(id){
+    const o = (arState.ordenes||[]).find(x=>x.id===id); if(!o) return;
+    const T = tercerosPend("9999-12-31").L.find(x=>x.o.id===id); if(!T){ showToast("Esa orden ya está cobrada", "warn"); return; }
+    const f = prompt("Fecha en que entró la plata a la cuenta La Fortaleza de la oficina (dd/mm/aaaa):", arDMY(arToday()));
+    if(!f) return; const mm = f.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(!mm){ showToast("Fecha inválida", "warn"); return; }
+    const iso = mm[3]+"-"+mm[2].padStart(2,"0")+"-"+mm[1].padStart(2,"0");
+    const ms = prompt("Monto cobrado (pendiente "+money(T.pend)+"):", String(T.pend).replace(".",","));
+    if(ms==null) return; const monto = leerMonto(ms);
+    if(!isFinite(monto) || monto<=0 || monto>T.pend+0.005){ showToast("Monto inválido: tiene que ser mayor a 0 y no más que lo pendiente", "warn"); return; }
+    await ofiInsert({ fecha:iso, tipo:"cobro_tercero", monto, orden_id:id, ref:"ter:"+id+":"+Date.now(),
+      detalle:"Cobro a tercero · "+id+(o.notas?" · "+String(o.notas).slice(0,80):"") }, "Cobro registrado: se canceló la deuda del tercero en la cuenta Oficina");
+  };
   function cuentaOficina(corte){
     const L = [], ini = (ERP.ofi||[]).find(x=>x.tipo==="saldo_inicial");
-    if(!ini) return { saldo:null, L };
+    const T = tercerosPend(corte);
+    if(!ini) return { saldo:null, L, T };
     const f0 = ini.fecha, en = f=>f && f>f0 && f<=corte;
     ((ERP.cm||{}).hist||[]).forEach(h=>{
       (h.retirosOficina||[]).forEach(x=>{ const f = x.fechaMovISO||h.fecha; if(en(f)) L.push({ f, d:"Retiro a oficina (Caja Mayor)"+(x.obs?" · "+x.obs:""), v:Number(x.monto)||0 }); });
@@ -29345,7 +29373,8 @@ const AR_REG = "Regularizador de mov. por error";
     (arState.ordenes||[]).forEach(o=>{ if(o.estado==="Pagado" && /^oficina$/i.test(String(o.metodo||"").trim()) && en(o.fecha_pago)) L.push({ f:o.fecha_pago, d:o.id+" · "+(o.proveedor||"")+" · "+(o.concepto||""), v:-(Number(o.monto)||0) }); });
     (ERP.ofi||[]).forEach(x=>{ if(x.tipo!=="saldo_inicial" && en(x.fecha)) L.push({ f:x.fecha, d:x.detalle||x.tipo, v:Number(x.monto)||0 }); });
     L.sort((a,b)=>a.f<b.f?-1:1);
-    return { saldo:(Number(ini.monto)||0) + L.reduce((a,x)=>a+x.v,0), L, ini };
+    const caja = (Number(ini.monto)||0) + L.reduce((a,x)=>a+x.v,0);
+    return { saldo:caja + T.total, caja, L, ini, T };
   }
   function cuentaPosnet(corte){
     const lim = Date.parse(arAddDays(corte,1)+"T05:00:00"), pf = new Map((ERP.ppag||[]).map(p=>[String(p.id), p]));
@@ -29374,10 +29403,15 @@ const AR_REG = "Regularizador de mov. por error";
       + kv("Caja Mayor", E.cm, E.cmTxt || "sin cierres de Caja Mayor")
       + kv("Retiros a caja mayor sin imputar", E.pend, E.pendN ? E.pendN+" retiro(s): "+E.pendL.map(x=>arDMY(vToISODate(x.dt)).slice(0,5)+" "+money(x.v)).join(" · ") : "ninguno al corte");
     const ofiDet = (O.saldo==null ? `<div class="erp-warn">Falta el saldo inicial de la cuenta Oficina: desde esa fecha se suman sus movimientos solos.</div>`
-        : kv("Saldo inicial", Number(O.ini.monto), "al "+arDMY(O.ini.fecha)) + (O.L.length ? O.L.map(x=>kv(esc(x.d), x.v, arDMY(x.f))).join("") : `<div class="erp-empty">Sin movimientos hasta el corte.</div>`))
+        : kv("Saldo inicial", Number(O.ini.monto), "al "+arDMY(O.ini.fecha)) + (O.L.length ? O.L.map(x=>kv(esc(x.d), x.v, arDMY(x.f))).join("") : `<div class="erp-empty">Sin movimientos hasta el corte.</div>`)
+          + `<div class="erp-kv" style="font-weight:700"><span>Plata en la cuenta</span><b>${money(O.caja)}</b></div>`)
+      + `<div style="margin-top:12px;font-size:12px;font-weight:700;color:var(--text-2)">A cobrar a terceros <span style="font-weight:500">· órdenes “Por cuenta de terceros” pagadas por el club y todavía no regularizadas</span></div>`
+      + (O.T.L.length ? O.T.L.map(x=>`<div class="erp-kv"><span>${esc(x.o.id)} · ${esc(x.o.notas||"sin observaciones")}<small>pagada el ${arDMY(String(x.o.fecha_pago).slice(0,10))}${x.o.metodo?" · "+esc(x.o.metodo):""}${x.c?" · cobrado "+money(x.c)+" de "+money(x.m):""}</small></span><b>${money(x.pend)} <a href="#" onclick="erpCobroTercero('${esc(x.o.id)}');return false" style="font-size:11px;font-weight:600">registrar cobro</a></b></div>`).join("")
+          + `<div class="erp-kv" style="font-weight:700"><span>Total a cobrar</span><b>${money(O.T.total)}</b></div>`
+        : `<div class="erp-empty">No hay pagos por cuenta de terceros pendientes de cobro.</div>`)
       + `<div class="erp-def" style="justify-content:flex-start;margin-top:8px">${O.saldo==null||ERP.open.has("ofiIni") ? `${inp("ofiFsaldo_inicial","", "date")}${inp("ofiMsaldo_inicial","Saldo $")}<button type="button" onclick="erpOfiMov('saldo_inicial')">Guardar saldo inicial</button>` : `<a href="#" onclick="erpAbrir('ofiIni');return false" style="font-size:11.5px">cambiar saldo inicial</a>`}</div>
         <div class="erp-def" style="justify-content:flex-start;margin-top:6px">${inp("ofiFajuste","", "date")}${inp("ofiMajuste","± $")}<input id="ofiDajuste" type="text" placeholder="Detalle del ajuste" style="flex:1;min-width:140px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12px"><button type="button" class="erp-btn sec" onclick="erpOfiMov('ajuste')">Agregar ajuste</button></div>
-        <div class="erp-note">Se suman solos: retiros a oficina e ingresos desde Oficina (Caja Mayor), pagos de Posnet, órdenes pagadas con el método “Oficina” y la distribución de dividendos registrada.</div>`;
+        <div class="erp-note">Se suman solos: retiros a oficina e ingresos desde Oficina (Caja Mayor), pagos de Posnet, órdenes pagadas con el método “Oficina”, la distribución de dividendos registrada y los cobros a terceros. Las órdenes “Por cuenta de terceros” no son gasto del club: quedan a cobrar hasta que se registra el cobro.</div>`;
     const mpDet = mp ? kv("Disponible", mp.d, "libro de liberaciones de Mercado Pago") + kv("A liberar", mp.l, "cobros ya hechos que MP todavía no liberó") : `<div class="erp-empty">Mercado Pago todavía no informó el saldo al corte.</div>`;
     const posDet = P.saldo==null ? `<div class="erp-empty">Sin datos de Control de cupones.</div>` : kv("Neto de tickets sin pagar", P.saldo, P.n+" ticket(s) a liquidar o liquidados, todavía no pagados");
     const galDet = (G.saldo!=null ? kv("Saldo", G.saldo, G.txt) : `<div class="erp-warn">El extracto que se sube no trae la columna Saldo: cargá el saldo del Galicia al corte o subí el extracto completo (con débitos y saldo).</div>`)
@@ -29386,7 +29420,7 @@ const AR_REG = "Regularizador de mov. por error";
     const tot = vals.reduce((a,v)=>a+(v||0),0), dif = saldoFinal==null ? null : tot - saldoFinal;
     return `<div class="erp-card"><h3>Composición de cuentas <span class="sub">la plata en cada cuenta al ${arDMY(corte)}${r.enCurso?" (mes en curso)":""} contra el saldo final</span></h3>
       ${fila("cE", "Efectivo", "caja de adición + caja mayor + retiros sin imputar", efe, efeDet)}
-      ${fila("cO", "Oficina", "cuenta del club en la oficina", O.saldo, ofiDet, "falta saldo inicial")}
+      ${fila("cO", "Oficina", "plata en la cuenta + a cobrar a terceros", O.saldo, ofiDet, "falta saldo inicial")}
       ${fila("cM", "Mercado Pago", "disponible + a liberar", mp?mp.d+mp.l:null, mpDet)}
       ${fila("cP", "Posnet", "Control de cupones · neto pendiente de pago", P.saldo, posDet)}
       ${fila("cG", "Banco Galicia", "QR + transferencias − pagos", G.saldo, galDet, "falta saldo")}
@@ -29404,7 +29438,7 @@ const AR_REG = "Regularizador de mov. por error";
      Los gastos generales operativos (jardinería, fumigación, limpieza…) son del período y no se explican acá. */
   function complementaria(r){
     const { desde, hasta } = r;
-    const pagadas = arState.ordenes.filter(o=>o.estado==="Pagado" && o.fecha_pago && o.fecha_pago>=desde && o.fecha_pago<=hasta);
+    const pagadas = arState.ordenes.filter(o=>o.estado==="Pagado" && o.fecha_pago && o.fecha_pago>=desde && o.fecha_pago<=hasta && !arEsTercero(o));
     // 1) mercadería: pagado vs consumido (la diferencia es el remanente en stock)
     const CM = arState.cmvData;
     let merc = `<div class="erp-empty">El costo de mercadería no está disponible${arState.cmvErr?` (${esc(arState.cmvErr)})`:""}.</div>`;
