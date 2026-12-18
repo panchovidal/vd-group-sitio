@@ -29541,6 +29541,8 @@ const AR_REG = "Regularizador de mov. por error";
   .ofi-terbox.warn{background:#FFF8E6;border:1px solid #F5D37A;color:#5C4500;} .ofi-terbox.ok{background:#EEF8F1;border:1px solid #BFE5CB;color:#1D5A35;} .ofi-terbox.info{background:#F4F8FF;border:1px solid #D8E4FA;color:var(--text-2);}
   .ofi-terbox b{color:inherit;} .ofi-terbox .cb{font-size:11.5px;opacity:.85;margin-top:4px;}
   .ofi-terbox button{margin-top:8px;border:0;background:#1F2A56;color:#fff;font:inherit;font-size:12px;font-weight:700;padding:7px 14px;border-radius:8px;cursor:pointer;}
+  .ofi-chk{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#F8FAFD;cursor:pointer;font-size:12.5px;line-height:1.45;}
+  .ofi-chk input{margin-top:3px;width:16px;height:16px;accent-color:#1F2A56;flex:0 0 auto;} .ofi-chk small{display:block;color:var(--text-3);margin-top:2px;}
   .ofi-del{all:unset;cursor:pointer;color:var(--text-3);font-size:11px;font-weight:700;margin-left:8px;} .ofi-del:hover{color:#B42318;}
   .ofi-src{display:inline-block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;padding:1px 6px;border-radius:5px;background:#EEF1F8;color:var(--text-2);margin-right:6px;}
   @media (max-width:900px){ .ofi-grid,.ofi-kpis{grid-template-columns:1fr;} }
@@ -29558,7 +29560,7 @@ const AR_REG = "Regularizador de mov. por error";
    (lf_oficina_movs tipo cobro_tercero, con orden_id). El reintegro se registra desde esta pestaña o desde la orden.
    ===================================================================== */
 (function(){
-  const S = window.OFI = { loaded:false, loading:null, movs:[], hist:[], ppag:[], ordenes:[], tipoMov:"ingreso" };
+  const S = window.OFI = { loaded:false, loading:null, movs:[], hist:[], ppag:[], ordenes:[], gal:[], tipoMov:"ingreso", conGalicia:false };
   const esT = o => /^por cuenta de terceros$/i.test(String((o&&o.concepto)||"").trim());
   const fpag = o => String((o && (o.fecha_pago || o.fechaPago)) || "").slice(0,10);
   const r2 = v => Math.round(v*100)/100;
@@ -29601,7 +29603,7 @@ const AR_REG = "Regularizador de mov. por error";
     });
     (d.ppag||[]).forEach(p=>{ if(p.estado!=="anulado" && en(p.fecha)) L.push({ f:p.fecha, src:"Posnet", d:"Pago de Posnet (Control de cupones)", v:Number(p.neto)||0 }); });
     (d.ordenes||[]).forEach(o=>{ if(o.estado==="Pagado" && /^oficina$/i.test(String(o.metodo||"").trim()) && en(fpag(o))) L.push({ f:fpag(o), src:"Orden", d:o.id+" · "+(o.proveedor||"")+(o.concepto?" · "+o.concepto:""), v:-(Number(o.monto)||0), orden:o.id }); });
-    movs.forEach(x=>{ if(x.tipo!=="saldo_inicial" && en(x.fecha)) L.push({ f:x.fecha, src:x.tipo==="cobro_tercero"?"Reintegro":x.tipo==="dividendos"?"Dividendos":"Manual", d:x.detalle||x.tipo, v:Number(x.monto)||0, id:x.id, por:x.creado_por }); });
+    movs.forEach(x=>{ if(x.tipo!=="saldo_inicial" && en(x.fecha)) L.push({ f:x.fecha, src:x.tipo==="cobro_tercero"?"Reintegro":x.tipo==="dividendos"?"Dividendos":x.contrapartida==="galicia"?"↔ Galicia":"Manual", d:x.detalle||x.tipo, v:Number(x.monto)||0, id:x.id, por:x.creado_por, contra:x.contrapartida||null, ext:S.extracto(x) }); });
     L.sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:0);
     const caja = r2((Number(ini.monto)||0) + L.reduce((a,x)=>a+x.v,0));
     return { saldo:r2(caja + T.total), caja, L, ini, T };
@@ -29614,18 +29616,34 @@ const AR_REG = "Regularizador de mov. por error";
     if(S.loaded && !force) return Promise.resolve();
     S.loading = (async ()=>{
       try{
-        const [m, h, p, o] = await Promise.all([
+        const desde = (()=>{ const d = new Date(); d.setDate(d.getDate()-200); return d.toISOString().slice(0,10); })();
+        const [m, h, p, o, g] = await Promise.all([
           sb.from("lf_oficina_movs").select("*").order("fecha").then(r=>r.data||[], ()=>[]),
           sb.from("lf_caja_mayor_estado").select("hist:estado->historialCierres").eq("id",1).maybeSingle().then(r=>(r.data && r.data.hist)||[], ()=>[]),
           sb.from("lf_posnet_pagos").select("id,fecha,neto,estado").then(r=>r.data||[], ()=>[]),
           sb.from("lf_ordenes").select("id,estado,metodo,monto,fecha_pago,concepto,proveedor,notas").eq("estado","Pagado")
-            .or('metodo.ilike.oficina,concepto.eq."Por cuenta de terceros"').then(r=>r.data||[], ()=>[])
+            .or('metodo.ilike.oficina,concepto.eq."Por cuenta de terceros"').then(r=>r.data||[], ()=>[]),
+          sb.from("lf_galicia_movs").select("clave,fecha,descripcion,importe").is("operacion", null).gte("fecha", desde).order("fecha").limit(5000).then(r=>r.data||[], ()=>[])
         ]);
-        S.movs = m; S.hist = Array.isArray(h) ? h : []; S.ppag = p; S.ordenes = o; S.loaded = true;
+        S.movs = m; S.hist = Array.isArray(h) ? h : []; S.ppag = p; S.ordenes = o; S.gal = g; S.loaded = true; cruzarGalicia();
       } finally { S.loading = null; }
     })();
     return S.loading;
   };
+  /* 18/12/2026: movimientos manuales con contrapartida en el Banco Galicia (transferencia entre cuentas propias).
+     El saldo del Galicia sale del extracto, así que no se le resta nada a mano: se busca en el extracto el movimiento
+     espejo (mismo importe con signo contrario, hasta 5 días de diferencia) para confirmar que la transferencia está. */
+  function cruzarGalicia(){
+    S.match = new Map(); const usados = new Set();
+    S.movs.filter(x=>x.contrapartida==="galicia").sort((a,b)=>a.fecha<b.fecha?-1:1).forEach(x=>{
+      const obj = -(Number(x.monto)||0), t0 = Date.parse(x.fecha+"T12:00:00");
+      let best = null, bd = Infinity;
+      S.gal.forEach(g=>{ if(usados.has(g.clave) || Math.abs((Number(g.importe)||0) - obj) > 0.5) return;
+        const dd = Math.abs(Date.parse(g.fecha+"T12:00:00") - t0)/864e5; if(dd<=5 && dd<bd){ bd = dd; best = g; } });
+      if(best){ usados.add(best.clave); S.match.set(String(x.id), best); }
+    });
+  }
+  S.extracto = x => x && x.contrapartida==="galicia" ? (S.match && S.match.get(String(x.id))) || false : null;
   S.cobrado = id => S.movs.filter(x=>x.tipo==="cobro_tercero" && x.orden_id===id).reduce((a,x)=>a+(Number(x.monto)||0),0);
   S.estadoTercero = o => { if(!esT(o) || o.estado!=="Pagado") return null; const m = Number(o.monto)||0, c = S.cobrado(o.id); return { m, c, pend:r2(m-c) }; };
   S.refrescar = async function(){
@@ -29723,9 +29741,10 @@ const AR_REG = "Regularizador de mov. por error";
       <div class="status-select-wrap" style="margin-bottom:14px">${chip("ingreso","Ingreso")}${chip("egreso","Egreso")}${chip("dividendos","Pago de dividendos")}</div>
       <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiFecha" value="${keepVals.ofiFecha||hoy()}"></div>
         <div class="field"><label>Monto</label><input type="text" id="ofiMonto" inputmode="numeric" placeholder="$0,00" value="${esc(keepVals.ofiMonto||"")}"></div></div>
+      ${t!=="dividendos" ? `<label class="ofi-chk"><input type="checkbox" id="ofiGal" ${S.conGalicia?"checked":""} onchange="OFI.conGalicia=this.checked;cmOfiRender(true)"><span><b>${t==="ingreso"?"Viene del Banco Galicia":"Va al Banco Galicia"}</b><small>Transferencia entre cuentas propias: ${t==="ingreso"?"sale del Galicia y entra a Oficina":"sale de Oficina y entra al Galicia"}. El saldo del Galicia la toma del extracto; acá se controla que aparezca.</small></span></label>` : ""}
       ${t==="dividendos" ? `<div class="field"><label>Mes de los dividendos</label><input type="month" id="ofiMes" value="${keepVals.ofiMes||""}"></div>` : ""}
       <div class="field"><label>${t==="dividendos"?"Observaciones (opcional)":"Detalle"}</label><input type="text" id="ofiDet" placeholder="${t==="ingreso"?"Ej: aporte de la oficina":t==="egreso"?"Ej: pago en mano a…":"Ej: pagados por transferencia"}" value="${esc(keepVals.ofiDet||"")}"></div>
-      <div class="hint-center-ventas" style="text-align:left;margin:-4px 0 12px 1px">${t==="ingreso"?"Suma en la cuenta Oficina.":t==="egreso"?"Resta de la cuenta Oficina. Si es un gasto del club, mejor cargá la orden de pago con el método “Oficina”: se descuenta sola.":"Resta de la cuenta Oficina la distribución entre socios del mes (Estado de resultados)."} Los retiros a oficina e ingresos desde Oficina de Caja Mayor, los pagos de Posnet y las órdenes con método “Oficina” se suman solos.</div>
+      <div class="hint-center-ventas" style="text-align:left;margin:-4px 0 12px 1px">${t!=="dividendos" && S.conGalicia ? "Movimiento entre cuentas propias: no cambia la plata total del club." : t==="ingreso"?"Suma en la cuenta Oficina.":t==="egreso"?"Resta de la cuenta Oficina. Si es un gasto del club, mejor cargá la orden de pago con el método “Oficina”: se descuenta sola.":"Resta de la cuenta Oficina la distribución entre socios del mes (Estado de resultados)."} Los retiros a oficina e ingresos desde Oficina de Caja Mayor, los pagos de Posnet y las órdenes con método “Oficina” se suman solos.</div>
       <div class="cm-add-salida-row"><button type="button" class="cm-btn-add" onclick="cmOfiGuardar()">Registrar ${t==="dividendos"?"pago de dividendos":t}</button></div>
       ${ini}</div>`;
     const ter = `<div class="cm-panel"><div class="cm-panel-head"><h3>A cobrar a terceros</h3><span class="cnt">${C.T.L.length}</span></div><div class="cm-panel-body">
@@ -29735,7 +29754,7 @@ const AR_REG = "Regularizador de mov. por error";
     if(C.ini && C.L.length){
       let run = Number(C.ini.monto)||0; const rows = C.L.map(x=>{ run = r2(run + x.v); return { ...x, run }; }).reverse();
       movs = `<table class="cm-table"><thead><tr><th>Fecha</th><th>Movimiento</th><th style="text-align:right">Monto</th><th style="text-align:right">Saldo</th></tr></thead><tbody>
-        ${rows.map(x=>`<tr><td class="c-fecha">${dmy(x.f)}</td><td style="white-space:normal"><span class="ofi-src">${esc(x.src)}</span>${esc(x.d)}${x.por?` <span style="color:var(--text-3)">· ${esc(x.por)}</span>`:""}${x.id?`<button type="button" class="ofi-del" onclick="OFI.borrar('${x.id}')">eliminar</button>`:""}</td><td class="c-monto" style="color:${x.v<0?"#B42318":"#137B44"}">${x.v>0?"+":""}${money(x.v)}</td><td class="c-monto">${money(x.run)}</td></tr>`).join("")}
+        ${rows.map(x=>`<tr><td class="c-fecha">${dmy(x.f)}</td><td style="white-space:normal"><span class="ofi-src">${esc(x.src)}</span>${esc(x.d)}${x.por?` <span style="color:var(--text-3)">· ${esc(x.por)}</span>`:""}${x.contra==="galicia" ? (x.ext ? `<span class="ofi-ter ok" title="${esc(x.ext.descripcion||"")}">✓ en el extracto del ${dmy(x.ext.fecha).slice(0,5)}</span>` : `<span class="ofi-ter warn" title="No hay en el extracto del Galicia un movimiento de ${money(-x.v)} hasta 5 días antes o después">⚠ no figura en el extracto</span>`) : ""}${x.id?`<button type="button" class="ofi-del" onclick="OFI.borrar('${x.id}')">eliminar</button>`:""}</td><td class="c-monto" style="color:${x.v<0?"#B42318":"#137B44"}">${x.v>0?"+":""}${money(x.v)}</td><td class="c-monto">${money(x.run)}</td></tr>`).join("")}
         <tr><td class="c-fecha">${dmy(C.ini.fecha)}</td><td><span class="ofi-src">Inicio</span>Saldo inicial</td><td></td><td class="c-monto">${money(C.ini.monto)}</td></tr></tbody></table>`;
     }
     setTimeout(()=>{ S.mask("ofiMonto"); S.mask("ofiIniM", true); }, 0);
@@ -29750,8 +29769,12 @@ const AR_REG = "Regularizador de mov. por error";
       await insertar({ fecha, tipo:"dividendos", monto:-r2(monto), ref:"div:"+mes, detalle:"Pago de dividendos · "+mesTxt(mes)+(det?" · "+det:"") }, "Pago de dividendos registrado");
       return;
     }
-    if(!det){ showToast("Agregá un detalle que explique el movimiento.", "warn"); return; }
-    await insertar({ fecha, tipo:"ajuste", monto:t==="egreso" ? -r2(monto) : r2(monto), detalle:(t==="egreso"?"Egreso":"Ingreso")+" · "+det }, t==="egreso" ? "Egreso registrado" : "Ingreso registrado");
+    const gal = !!S.conGalicia;
+    if(!det && !gal){ showToast("Agregá un detalle que explique el movimiento.", "warn"); return; }
+    const pre = gal ? (t==="egreso" ? "Transferencia a Banco Galicia" : "Transferencia desde Banco Galicia") : (t==="egreso" ? "Egreso" : "Ingreso");
+    const fila = { fecha, tipo:"ajuste", monto:t==="egreso" ? -r2(monto) : r2(monto), detalle:pre+(det?" · "+det:"") };
+    if(gal) fila.contrapartida = "galicia";
+    await insertar(fila, gal ? pre+" registrada: sube una cuenta y baja la otra" : (t==="egreso" ? "Egreso registrado" : "Ingreso registrado"));
   };
   window.cmOfiSaldoIni = async function(){
     const fecha = (document.getElementById("ofiIniF")||{}).value, monto = S.leer((document.getElementById("ofiIniM")||{}).value);
