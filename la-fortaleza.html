@@ -29315,6 +29315,7 @@ const AR_REG = "Regularizador de mov. por error";
             : `<div class="erp-note" style="margin-top:8px">Todavía no se registró el pago: cuando se paguen los ${money(D.distrib)}, cargalo en <b>Caja Mayor › Cuenta Oficina › Pago de dividendos</b> (mes ${mesTxt(m)}).</div>`; })() : ""}
         <div class="erp-note">${D.distrib?"Se reparte el múltiplo de $1.000.000 inmediatamente inferior al Resultado, dejando siempre al menos $1.000.000 en la empresa.":"El Resultado no alcanza $2.000.000: no se distribuye."} El <b>saldo final</b> es lo que queda en la empresa y pasa a ser el saldo inicial de ${mesTxt(mesAdd(m,1))}.</div></div>`;
     }
+    setTimeout(()=>{ if(window.OFI){ OFI.mask("ofiMajuste", true); OFI.mask("galM", true); } }, 0);
     body.innerHTML = `<div class="erp-grid"><div>${erHtml}</div><div>${divHtml}</div></div>` + composicion(r, res==null ? null : distribuir(res).saldo, res==null ? 0 : distribuir(res).distrib) + complementaria(r);
   };
 
@@ -29330,14 +29331,14 @@ const AR_REG = "Regularizador de mov. por error";
   // 16/12/2026: desde el reporte sólo se ajustan diferencias (los movimientos se cargan en Caja Mayor › Cuenta Oficina)
   window.erpOfiMov = async function(){
     const ff = document.getElementById("ofiFajuste"), fm = document.getElementById("ofiMajuste"), fd = document.getElementById("ofiDajuste");
-    const fecha = ff && ff.value, monto = fm ? leerMonto(fm.value) : NaN, det = fd ? fd.value.trim() : "";
+    const fecha = ff && ff.value, monto = fm ? OFI.leer(fm.value) : NaN, det = fd ? fd.value.trim() : "";
     if(!fecha || !isFinite(monto) || !monto || !det){ showToast("Completá fecha, monto (con signo: − si falta plata) y motivo de la diferencia", "warn"); return; }
     await ofiInsert({ fecha, tipo:"ajuste", monto, detalle:"Ajuste por diferencia · "+det }, "Ajuste por diferencia guardado");
     if(window.OFI) OFI.loaded = false;
   };
   window.erpGalSaldo = async function(){
     const ff = document.getElementById("galF"), fm = document.getElementById("galM");
-    const fecha = ff && ff.value, saldo = fm ? leerMonto(fm.value) : NaN;
+    const fecha = ff && ff.value, saldo = fm ? OFI.leer(fm.value) : NaN;
     if(!fecha || !isFinite(saldo)){ showToast("Completá fecha y saldo del Galicia", "warn"); return; }
     const { error } = await sb.from("lf_cuentas_saldos").upsert({ cuenta:"galicia", fecha, saldo, cargado_por:quien(), cargado_at:new Date().toISOString() });
     if(error){ showToast("No se pudo guardar: "+error.message, "warn"); return; }
@@ -29418,7 +29419,7 @@ const AR_REG = "Regularizador de mov. por error";
       + (O.T.L.length ? O.T.L.map(x=>`<div class="erp-kv"><span>${esc(x.o.id)} · ${esc(x.o.notas||"sin observaciones")}<small>pagada el ${arDMY(String(x.o.fecha_pago).slice(0,10))}${x.o.metodo?" · "+esc(x.o.metodo):""}${x.c?" · cobrado "+money(x.c)+" de "+money(x.m):""}</small></span><b><span class="ofi-ter warn" style="margin:0 6px 0 0">⚠ a cobrar</span>${money(x.pend)}</b></div>`).join("")
           + `<div class="erp-kv" style="font-weight:700"><span>Total a cobrar</span><b>${money(O.T.total)}</b></div>`
         : `<div class="erp-empty">No hay pagos por cuenta de terceros pendientes de cobro.</div>`)
-      + `<div class="erp-def" style="justify-content:flex-start;margin-top:10px">${inp("ofiFajuste","", "date")}${inp("ofiMajuste","± $")}<input id="ofiDajuste" type="text" placeholder="Motivo de la diferencia" style="flex:1;min-width:140px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12px"><button type="button" class="erp-btn sec" onclick="erpOfiMov()">Ajuste por diferencia</button></div>
+      + `<div class="erp-def" style="justify-content:flex-start;margin-top:10px">${inp("ofiFajuste","", "date")}${inp("ofiMajuste","$0,00 (− si falta)")}<input id="ofiDajuste" type="text" placeholder="Motivo de la diferencia" style="flex:1;min-width:140px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;font:inherit;font-size:12px"><button type="button" class="erp-btn sec" onclick="erpOfiMov()">Ajuste por diferencia</button></div>
         <div class="erp-note">Los movimientos, el pago de dividendos y los reintegros de terceros se cargan en <b>Caja Mayor › Cuenta Oficina</b>; acá sólo se ajustan diferencias. Las órdenes “Por cuenta de terceros” no son gasto del club: quedan a cobrar hasta que se registra el reintegro.</div>`;
     const mpDet = mp ? kv("Disponible", mp.d, "libro de liberaciones de Mercado Pago") + kv("A liberar", mp.l, "cobros ya hechos que MP todavía no liberó") : `<div class="erp-empty">Mercado Pago todavía no informó el saldo al corte.</div>`;
     const posDet = P.saldo==null ? `<div class="erp-empty">Sin datos de Control de cupones.</div>` : kv("Neto de tickets sin pagar", P.saldo, P.n+" ticket(s) a liquidar o liquidados, todavía no pagados");
@@ -29567,6 +29568,16 @@ const AR_REG = "Regularizador de mov. por error";
   const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const leer = v => { const s = String(v||"").trim(); if(!s) return NaN; if(typeof parseDecimalCosteo==="function"){ const n = parseDecimalCosteo(s); if(isFinite(n)) return n; }
     return Number(s.replace(/\$|\s/g,"").replace(/\./g,"").replace(",",".")); };
+  /* 18/12/2026: mismo separador que en el resto de los montos del sitio (attachMoneyMask: $1.234.567,89).
+     Con conSigno, un "-" al principio deja el monto negativo (saldo inicial, ajuste por diferencia). */
+  S.mask = function(id, conSigno){
+    const el = document.getElementById(id); if(!el || el.dataset.ofiMask) return; el.dataset.ofiMask = "1";
+    el.addEventListener("input", ()=>{
+      const neg = conSigno && /^\s*[-−]/.test(el.value), dig = el.value.replace(/[^\d]/g,"");
+      el.value = dig ? (neg?"−":"") + fmtMoneyFromDigits(dig) : (neg ? "−" : "");
+    });
+  };
+  S.leer = function(v){ const t = String(v||"").trim(); if(!/\d/.test(t)) return NaN; return (/^[-−]/.test(t) ? -1 : 1) * parseMoneyInput(t); };
   const quien = ()=> (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : null;
   const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
   const mesTxt = m => MESES[Number(m.slice(5,7))-1]+" "+m.slice(0,4);
@@ -29643,8 +29654,8 @@ const AR_REG = "Regularizador de mov. por error";
     const f = prompt("Reintegro de "+id+"\nFecha en que entró la plata a la cuenta La Fortaleza de la oficina (dd/mm/aaaa):", dmy(hoy()));
     if(!f) return; const mm = f.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(!mm){ showToast("Fecha inválida", "warn"); return; }
     const iso = mm[3]+"-"+mm[2].padStart(2,"0")+"-"+mm[1].padStart(2,"0");
-    const ms = prompt("Monto reintegrado (pendiente "+money(pend)+"):", String(pend).replace(".",","));
-    if(ms==null) return; const monto = leer(ms);
+    const ms = prompt("Monto reintegrado (pendiente "+money(pend)+"):", fmtMoneyFromDigits(String(Math.round(pend*100))));
+    if(ms==null) return; const t = ms.replace(/[^\d,]/g,""), monto = t ? Number(t.replace(",", ".")) : NaN;   // formato $1.234.567,89
     if(!isFinite(monto) || monto<=0 || monto>pend+0.005){ showToast("Monto inválido: tiene que ser mayor a 0 y no más que lo pendiente.", "warn"); return; }
     await insertar({ fecha:iso, tipo:"cobro_tercero", monto:r2(monto), orden_id:id, ref:"ter:"+id+":"+Date.now(),
       detalle:"Reintegro de tercero · "+id+(o.notas?" · "+String(o.notas).slice(0,80):"") },
@@ -29705,13 +29716,13 @@ const AR_REG = "Regularizador de mov. por error";
       <div class="ofi-kpi hl"><div class="l">Total cuenta Oficina</div><div class="v">${C.saldo==null?"—":money(C.saldo)}</div><div class="s">plata + a cobrar</div></div></div>`;
     const ini = `<div class="form-section-title">Saldo inicial</div>
       ${C.ini ? `<div class="hint-center-ventas" style="text-align:left;margin:-6px 0 10px 1px">${money(C.ini.monto)} al ${dmy(C.ini.fecha)}${C.ini.creado_por?" · "+esc(C.ini.creado_por):""}. Los movimientos se cuentan desde el día siguiente.</div>` : `<div class="hint-center-ventas" style="text-align:left;margin:-6px 0 10px 1px;color:#8A5A00">Cargá la plata que había en la cuenta Oficina en una fecha: desde ahí se suman los movimientos.</div>`}
-      <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiIniF" value="${C.ini?C.ini.fecha:""}"></div><div class="field"><label>Saldo</label><input type="text" id="ofiIniM" inputmode="decimal" placeholder="$0,00"></div></div>
+      <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiIniF" value="${C.ini?C.ini.fecha:""}"></div><div class="field"><label>Saldo</label><input type="text" id="ofiIniM" inputmode="numeric" placeholder="$0,00 (− adelante si es negativo)"></div></div>
       <div class="cm-add-salida-row"><button type="button" class="cm-btn-add" onclick="cmOfiSaldoIni()">${C.ini?"Cambiar saldo inicial":"Guardar saldo inicial"}</button></div>`;
     const form = `<div class="ofi-form">
       <div class="form-section-title">Nuevo movimiento</div>
       <div class="status-select-wrap" style="margin-bottom:14px">${chip("ingreso","Ingreso")}${chip("egreso","Egreso")}${chip("dividendos","Pago de dividendos")}</div>
       <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiFecha" value="${keepVals.ofiFecha||hoy()}"></div>
-        <div class="field"><label>Monto</label><input type="text" id="ofiMonto" inputmode="decimal" placeholder="$0,00" value="${esc(keepVals.ofiMonto||"")}"></div></div>
+        <div class="field"><label>Monto</label><input type="text" id="ofiMonto" inputmode="numeric" placeholder="$0,00" value="${esc(keepVals.ofiMonto||"")}"></div></div>
       ${t==="dividendos" ? `<div class="field"><label>Mes de los dividendos</label><input type="month" id="ofiMes" value="${keepVals.ofiMes||""}"></div>` : ""}
       <div class="field"><label>${t==="dividendos"?"Observaciones (opcional)":"Detalle"}</label><input type="text" id="ofiDet" placeholder="${t==="ingreso"?"Ej: aporte de la oficina":t==="egreso"?"Ej: pago en mano a…":"Ej: pagados por transferencia"}" value="${esc(keepVals.ofiDet||"")}"></div>
       <div class="hint-center-ventas" style="text-align:left;margin:-4px 0 12px 1px">${t==="ingreso"?"Suma en la cuenta Oficina.":t==="egreso"?"Resta de la cuenta Oficina. Si es un gasto del club, mejor cargá la orden de pago con el método “Oficina”: se descuenta sola.":"Resta de la cuenta Oficina la distribución entre socios del mes (Estado de resultados)."} Los retiros a oficina e ingresos desde Oficina de Caja Mayor, los pagos de Posnet y las órdenes con método “Oficina” se suman solos.</div>
@@ -29727,10 +29738,11 @@ const AR_REG = "Regularizador de mov. por error";
         ${rows.map(x=>`<tr><td class="c-fecha">${dmy(x.f)}</td><td style="white-space:normal"><span class="ofi-src">${esc(x.src)}</span>${esc(x.d)}${x.por?` <span style="color:var(--text-3)">· ${esc(x.por)}</span>`:""}${x.id?`<button type="button" class="ofi-del" onclick="OFI.borrar('${x.id}')">eliminar</button>`:""}</td><td class="c-monto" style="color:${x.v<0?"#B42318":"#137B44"}">${x.v>0?"+":""}${money(x.v)}</td><td class="c-monto">${money(x.run)}</td></tr>`).join("")}
         <tr><td class="c-fecha">${dmy(C.ini.fecha)}</td><td><span class="ofi-src">Inicio</span>Saldo inicial</td><td></td><td class="c-monto">${money(C.ini.monto)}</td></tr></tbody></table>`;
     }
+    setTimeout(()=>{ S.mask("ofiMonto"); S.mask("ofiIniM", true); }, 0);
     el.innerHTML = kpis + `<div class="ofi-grid"><div>${form}</div><div>${ter}<div class="cm-panel" style="margin-top:18px"><div class="cm-panel-head"><h3>Movimientos</h3><span class="cnt">${C.L.length}</span></div><div class="cm-panel-body">${movs}</div></div></div></div>`;
   };
   window.cmOfiGuardar = async function(){
-    const t = S.tipoMov, fecha = (document.getElementById("ofiFecha")||{}).value, monto = leer((document.getElementById("ofiMonto")||{}).value), det = ((document.getElementById("ofiDet")||{}).value||"").trim();
+    const t = S.tipoMov, fecha = (document.getElementById("ofiFecha")||{}).value, monto = S.leer((document.getElementById("ofiMonto")||{}).value), det = ((document.getElementById("ofiDet")||{}).value||"").trim();
     if(!fecha){ showToast("Elegí la fecha del movimiento.", "warn"); return; }
     if(!isFinite(monto) || monto<=0){ showToast("El monto tiene que ser mayor a 0 (el tipo de movimiento define si suma o resta).", "warn"); return; }
     if(t==="dividendos"){
@@ -29742,7 +29754,7 @@ const AR_REG = "Regularizador de mov. por error";
     await insertar({ fecha, tipo:"ajuste", monto:t==="egreso" ? -r2(monto) : r2(monto), detalle:(t==="egreso"?"Egreso":"Ingreso")+" · "+det }, t==="egreso" ? "Egreso registrado" : "Ingreso registrado");
   };
   window.cmOfiSaldoIni = async function(){
-    const fecha = (document.getElementById("ofiIniF")||{}).value, monto = leer((document.getElementById("ofiIniM")||{}).value);
+    const fecha = (document.getElementById("ofiIniF")||{}).value, monto = S.leer((document.getElementById("ofiIniM")||{}).value);
     if(!fecha || !isFinite(monto)){ showToast("Completá la fecha y el saldo inicial.", "warn"); return; }
     const prev = S.movs.find(x=>x.tipo==="saldo_inicial");
     if(prev && !confirm("¿Reemplazar el saldo inicial ("+money(prev.monto)+" al "+dmy(prev.fecha)+") por "+money(monto)+" al "+dmy(fecha)+"?")) return;
