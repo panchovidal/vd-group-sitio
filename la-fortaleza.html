@@ -1956,7 +1956,9 @@
   .ar-cub-k .k{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--text-3);}
   .ar-cub-k .v{font-size:20px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums;}
   .ar-cub-k .s{font-size:11px;color:var(--text-3);font-weight:600;}
-  .ar-cub-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;}
+  .ar-cub-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1fr);gap:14px;}
+  @media (max-width:1100px){ .ar-cub-grid{grid-template-columns:1fr 1fr;} } @media (max-width:700px){ .ar-cub-grid{grid-template-columns:1fr;} }
+  .ar-cub-box.sm .ar-cub-bar{grid-template-columns:52px 1fr 40px;} .ar-cub-box.sm .tr i{background:linear-gradient(90deg,#9ED8B5,#2E9E63);}
   .ar-cub-box{border:1px solid var(--border);border-radius:12px;padding:12px 14px;}
   .ar-cub-box h4{margin:0 0 8px;font-size:13px;color:var(--navy);}
   .ar-cub-bars{display:flex;flex-direction:column;gap:6px;}
@@ -3904,6 +3906,7 @@
                 <span class="preset-pill" data-vpreset="mes" onclick="setVentasPreset('mes')">Este mes</span>
                 <span class="preset-pill" data-vpreset="mesAnt" onclick="setVentasPreset('mesAnt')">Mes anterior</span>
                 <span class="preset-pill" data-vpreset="personalizado" onclick="setVentasPreset('personalizado')">Personalizado</span>
+                <button type="button" class="vm-refresh" id="vmRefresh" onclick="vRefrescarMetricas()" title="Vuelve a traer los datos de ATC y recalcula el período"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Actualizar</button>
               </div>
               <div class="vr-kpis hidden" id="vrKpis">
                 <div class="vr-kpi accent"><div class="lbl">Ventas totales</div><div class="val" id="vKpiTotal">$0</div></div>
@@ -10180,10 +10183,13 @@ const vFeedEstado = { dias:null, faltan:[], error:null, avisado:false };
 function vFeedTraer(tipo){
   const c = vFeedCache[tipo];
   if(c && Date.now()-c.t < 60000) return c.p;
-  const p = sb.rpc("lf_atc_como_excel", { p_tipo:tipo, p_desde:LF_ATC_FEED_DESDE }).then(({data, error})=>{
+  // 21/12/2026: la primera consulta del día (base "en frío") podía pasar el límite de 8 s y el período salía en $0.
+  // Se agregaron índices en la base y, por las dudas, un reintento automático antes de dar el error.
+  const una = ()=> sb.rpc("lf_atc_como_excel", { p_tipo:tipo, p_desde:LF_ATC_FEED_DESDE }).then(({data, error})=>{
     if(error) throw new Error(error.message);
     return data;
   });
+  const p = una().catch(()=> new Promise(r=>setTimeout(r, 1200)).then(una));
   vFeedCache[tipo] = { t:Date.now(), p };
   p.catch(()=>{ delete vFeedCache[tipo]; });
   return p;
@@ -10440,8 +10446,8 @@ async function vTryAutoLoadFromSupabase(){
       const from = vFromISO(desde), to = vFromISO(hasta);
       const nCaja = vContarEnRango(ventasFiles.caja, from, to);
       const nVentas = vContarEnRango(ventasFiles.ventas, from, to);
-      dot.classList.add("ok");
-      statusEl.textContent = "ATC: "+(nCaja===null?"?":nCaja)+" mov. de caja, "+(nVentas===null?"?":nVentas)+" compras-ventas en rango";
+      dot.classList.add(vFeedEstado.error ? "warn" : "ok");
+      statusEl.textContent = vFeedEstado.error ? "No se pudo leer el feed diario de ATC: tocá “Actualizar”" : "ATC: "+(nCaja===null?"?":nCaja)+" mov. de caja, "+(nVentas===null?"?":nVentas)+" compras-ventas en rango";
       statusEl.title = "Histórico total recibido de ATC: "+caja.rows.length+" mov. de caja, "+ventas.rows.length+" filas de compras-ventas. "
         +"En el rango elegido ("+isoToDMY(desde)+" – "+isoToDMY(hasta)+"): "+(nCaja===null?"?":nCaja)+" y "+(nVentas===null?"?":nVentas)+" respectivamente.";
     } else {
@@ -10558,6 +10564,19 @@ async function setVentasPreset(preset){
   document.getElementById("vrKpis").classList.add("hidden");
   await vTryAutoLoadFromSupabase();
   if(ventasFiles.caja && ventasFiles.ventas && ventasIndice){ computeVentasResumen(); }
+}
+// 21/12/2026: botón "Actualizar" de Métricas operativas: vuelve a traer todo (feed de ATC, Excel, reportes de análisis)
+async function vRefrescarMetricas(){
+  const b = document.getElementById("vmRefresh"); if(b){ b.disabled = true; b.classList.add("girando"); }
+  try{
+    Object.keys(vFeedCache).forEach(k=>delete vFeedCache[k]);
+    vFeedEstado.error = null; vFeedEstado.avisado = false;
+    if(typeof arState!=="undefined") arState.loaded = false;
+    await vTryAutoLoadFromSupabase();
+    const d = document.getElementById("vDesde").value, h = document.getElementById("vHasta").value;
+    if(d && h && ventasFiles.caja && ventasFiles.ventas && ventasIndice) computeVentasResumen();
+    else if(typeof vmSyncAR==="function") vmSyncAR();
+  } finally { if(b){ b.disabled = false; b.classList.remove("girando"); } }
 }
 function onVentasDateChange(){
   document.querySelectorAll("[data-vpreset]").forEach(p=>p.classList.toggle("active", p.dataset.vpreset==="personalizado"));
@@ -27288,6 +27307,8 @@ async function lfQuitarProveedorIns(id){
         <div><div class="k">Promedio por día</div><div class="v">${n1(tot/diasCon)}</div><div class="s">sobre los días con carga</div></div></div>
       <div class="ar-cub-grid">
         <div class="ar-cub-box"><h4>Por semana</h4><div class="ar-cub-bars">${semanas.map(x=>`<div class="ar-cub-bar"><span class="l">${arEsc(x.s.lbl)} <small>${arDM(x.s.desde)}–${arDM(x.s.hasta)}</small></span><span class="tr"><i style="width:${x.q/maxS*100}%"></i></span><span class="v">${n0(x.q)}</span></div>`).join("")}</div></div>
+        <div class="ar-cub-box sm"><h4>Promedio por día de la semana</h4><div class="ar-cub-bars">${(()=>{ const prom = porDow.map((q,i)=>diasDow[i] ? q/diasDow[i] : 0), maxP = Math.max(1, ...prom);
+          return DOW.map((d,i)=>`<div class="ar-cub-bar"><span class="l">${d.slice(0,3)} <small>${diasDow[i]}</small></span><span class="tr"><i style="width:${prom[i]/maxP*100}%"></i></span><span class="v">${diasDow[i]?n1(prom[i]):"—"}</span></div>`).join(""); })()}</div></div>
         <div class="ar-cub-box"><h4>Acumulado por día de la semana</h4><div class="ar-cub-bars">${DOW.map((d,i)=>`<div class="ar-cub-bar"><span class="l">${d} <small>${diasDow[i]} día${diasDow[i]===1?"":"s"}</small></span><span class="tr"><i style="width:${porDow[i]/maxD*100}%"></i></span><span class="v">${n0(porDow[i])}</span></div>`).join("")}</div></div>
       </div>
       ${print?"":`<div class="ar-note">Cubiertos: cantidad del ítem “Cubierto” ($0) de Compras-Ventas, neta de reversiones, con el corte de jornada de las 05:00.${primero && primero>c.desde?` Se carga desde el ${arDMY(primero)}: los días anteriores no tienen dato.`:""}</div>`}`;
@@ -29483,7 +29504,11 @@ const AR_REG = "Regularizador de mov. por error";
 <style>
   /* 14/12/2026 — Métricas operativas: reportes de Análisis montados al pie, con el período de arriba */
   .vm-ar{margin-top:22px}
-  .vm-ar .ar-bar, .vm-ar #arCustom, .vm-ar #arKpis, #arCard_er, #arCard_div{display:none!important}
+  .vm-ar .ar-bar, .vm-ar #arCustom, .vm-ar #arKpis, #arCard_er, #arCard_div, .vm-ar #arCard_comp{display:none!important}
+  .vm-ar #arRow1.single, .vm-ar #arRow1{grid-template-columns:1fr}
+  .vm-refresh{margin-left:6px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:#fff;color:var(--navy);font:inherit;font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:999px;cursor:pointer;}
+  .vm-refresh:hover{border-color:var(--navy);} .vm-refresh svg{width:14px;height:14px;} .vm-refresh:disabled{opacity:.6;cursor:wait;}
+  .vm-refresh.girando svg{animation:vmGira .9s linear infinite} @keyframes vmGira{to{transform:rotate(360deg)}}
   .vm-ar .ar-wrap{padding:0;max-width:none}
   .vm-ar-h{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
   .vm-ar-h h2{margin:0;font-size:17px;color:var(--navy)} .vm-ar-h span{font-size:12px;color:var(--text-3);font-weight:600}
