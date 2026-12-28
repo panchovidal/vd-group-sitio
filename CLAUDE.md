@@ -47,7 +47,7 @@ Buscá el texto exacto dentro del HTML (los números de línea cambian todo el t
 | Carta | `MÓDULO CARTA` | no tiene |
 | Mercado Pago | `MERCADO PAGO · La Fortaleza` | no tiene |
 | Facturación | `FACTURACIÓN · LO PERCIBIDO` | no tiene |
-| Cuenta Oficina | `CUENTA OFICINA` | no tiene |
+| Cuenta Oficina | `CUENTA OFICINA` | `CUENTA OFICINA` (sin Posnet ni extracto del Galicia) |
 
 **Código compartido.** Los bloques marcados "mismo código en ambos sitios" (Stock v2, Presentismo, Observaciones, Historial de sueldos, Tipo de gasto, Contacto de proveedores, entre otros) están copiados en los dos HTML. Si cambiás uno, cambiá el otro igual, salvo que Pancho pida lo contrario.
 
@@ -83,6 +83,7 @@ Se actualiza en cada pull request. Dejar solo los últimos 15 cambios.
 ### Últimos cambios
 | Fecha | Módulo | Sitio | Qué cambió |
 |---|---|---|---|
+| 28/12/2026 | Cuenta Oficina | CM y `home.html` | Módulo nuevo en Caja Mayor, aviso "A cobrar" en Pagos y "Por cuenta de terceros" fuera de los gastos |
 | 28/12/2026 | Guía del repositorio | Ambos | Se sumó este archivo (`CLAUDE.md`) |
 | 28/12/2026 | Inicio de sesión | LF y `home.html` | Se quitaron el usuario y la clave de ejemplo |
 | 21/12/2026 | Métricas operativas | LF | Botón "Actualizar" y reintento automático si falla la lectura de ATC |
