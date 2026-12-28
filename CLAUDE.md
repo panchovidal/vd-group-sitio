@@ -83,6 +83,7 @@ Se actualiza en cada pull request. Dejar solo los últimos 15 cambios.
 ### Últimos cambios
 | Fecha | Módulo | Sitio | Qué cambió |
 |---|---|---|---|
+| 28/12/2026 | Compras (configuración) | CM | Categorías, rubros, proveedores e insumos en orden de creación, igual que LF |
 | 28/12/2026 | Guía del repositorio | Ambos | Se sumó este archivo (`CLAUDE.md`) |
 | 28/12/2026 | Inicio de sesión | LF y `home.html` | Se quitaron el usuario y la clave de ejemplo |
 | 21/12/2026 | Métricas operativas | LF | Botón "Actualizar" y reintento automático si falla la lectura de ATC |
