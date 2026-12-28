@@ -3269,6 +3269,7 @@
         <div class="pagos-topbar">
           <div class="pagos-tab active" data-cmpane="imputacion" onclick="cmGoTab('imputacion')">Nuevo cierre de caja</div>
           <div class="pagos-tab" data-cmpane="historial" onclick="cmGoTab('historial')">Historial de cierres de caja</div>
+          <div class="pagos-tab" data-cmpane="oficina" onclick="cmGoTab('oficina')">Cuenta Oficina</div>
         </div>
         <div class="pagos-body">
           <section class="pagos-pane active" id="cmpaneImputacion">
@@ -3419,6 +3420,7 @@
                         <label>Tipo de ajuste</label>
                         <div class="status-select-wrap" id="cmAjusteTipoChips">
                           <div class="status-chip" data-t="ingreso" onclick="cmSetAjusteTipo('ingreso')">Ingreso (suma al saldo)</div>
+                          <div class="status-chip" data-t="ingresoOficina" onclick="cmSetAjusteTipo('ingresoOficina')" title="Plata que trae la Oficina (ej. para completar sueldos): suma en Caja Mayor y resta en la cuenta Oficina">Ingreso desde Oficina</div>
                           <div class="status-chip active" data-t="diferencia" onclick="cmSetAjusteTipo('diferencia')">Diferencia / faltante (resta del saldo)</div>
                         </div>
                       </div>
@@ -3513,6 +3515,17 @@
                 <div class="cm-panel-body" id="cmHistorialDetalle" style="padding:16px 18px;"></div>
               </div>
             </div>
+          </section>
+
+          <section class="pagos-pane" id="cmpaneOficina">
+            <div class="screen-header">
+              <div style="flex:1;">
+                <h1 style="font-size:20px;margin:0;font-weight:800;">Cuenta Oficina</h1>
+                <div class="sub" style="font-size:12.5px;color:var(--text-2);">La plata de Che Mono en la oficina: movimientos, pago de dividendos y reintegros de gastos por cuenta de terceros</div>
+              </div>
+              <button type="button" class="btn-ghost" style="flex:0 0 auto;font-size:12px;" onclick="cmOfiAbrir()">Actualizar</button>
+            </div>
+            <div class="screen-scroll"><div id="cmOfiBody"></div></div>
           </section>
         </div>
       </div>
@@ -4312,6 +4325,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
       <div><b>Registrar pago de esta factura</b>Revisá el método y la fecha de pago y <u>adjuntá el/los comprobantes de pago</u> — son obligatorios para marcarla como pagada. Al confirmar pasa a Canceladas.</div>
     </div>
+    <div id="pgTerBox" class="ofi-terbox" style="display:none"></div>
     <div class="pg-panel-summary">
       <div><div class="l">Monto a pagar</div><div class="v" id="pSumMonto">—</div></div>
       <div><div class="l">Plazo de pago</div><div class="v" id="pSumPlazo">—</div></div>
@@ -4491,7 +4505,7 @@ function tieneSeccionChemono(mod){
 const SUB_TABS = {
   ventas:   { map:{ resumen:"facturacion", analisis:"analisis" }, sel:"#ventasSubnav [data-vpane]", attr:"vpane" },
   pagos:    { map:{ lista:"lista", cuentas:"cuentas", nueva:"nueva" }, sel:"#pagosSubnav [data-pane]", attr:"pane", extra:{ nueva:["#ctaNuevaBtn"] } },
-  cajaMayor:{ map:{ imputacion:"imputacion", historial:"historial" }, sel:"#cmSubnav [data-cmpane]", attr:"cmpane" },
+  cajaMayor:{ map:{ imputacion:"imputacion", historial:"historial", oficina:"oficina" }, sel:"#cmSubnav [data-cmpane]", attr:"cmpane" },
   costeo:   { map:{ compras:"compras", insumos:"insumos", recetas:"recetas", precios:"precios" }, sel:"#costeoSubnav [data-cxtab]", attr:"cxtab" },
   sueldos:  { map:{ esquema:"esquema", liquidacion:"liquidacion", nuevoEmpleado:"esquema" }, sel:"#sueldosSubnav [data-stab]", attr:"stab",
               extra:{ esquema:["#ctaNuevoEmpleadoBtn","#btnActualizarSueldos","#btnBajaEmpleado"] } },
@@ -10811,6 +10825,7 @@ function openPanel(id, opts){
   if(typeof pgFpSync==="function") pgFpSync("f", o);
   document.getElementById("fFechaPago").value = o.fechaPago||"";
   document.getElementById("fNotas").value = o.notas||"";
+  if(window.OFI) OFI.pagosBox(o);
   document.getElementById("savedFlash").classList.remove("show");
   document.getElementById("fCreadoInfo").textContent = o.creadoPor || "—";
   document.getElementById("fModificadoInfo").textContent = (o.modificadoPor||"—") + (o.modificadoFecha ? " · "+fmtFechaHora(o.modificadoFecha) : "");
@@ -11852,7 +11867,7 @@ function cmBuildUnificado(){
     fecha: a.fechaAjusteISO, seq: a.seq||0,
     turnoHtml: "",
     usuario: a.registradoPor || "—",
-    detalle: (a.tipo==="ingreso"?"Ajuste (ingreso) · ":"Ajuste (diferencia) · ")+a.observaciones,
+    detalle: (a.tipo==="ingreso"?(a.desdeOficina?"Ajuste (ingreso desde Oficina) · ":"Ajuste (ingreso) · "):"Ajuste (diferencia) · ")+a.observaciones,
     monto: a.monto, signo: a.tipo==="ingreso" ? 1 : -1,
     accionHtml: `<button type="button" class="cm-btn-del" onclick="cmRemoveAjuste(${i})" title="Quitar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`
   }));
@@ -11934,7 +11949,8 @@ function cmAddAjuste(){
   const fechaISO = dmyToISO(document.getElementById("cmAjusteFecha").value);
   const monto = parseMoneyInput(document.getElementById("cmAjusteMonto").value);
   const obs = document.getElementById("cmAjusteObs").value.trim();
-  const tipo = cmAjusteTipoActual;
+  // 28/12/2026 — "Ingreso desde Oficina": es un ingreso para Caja Mayor y una salida de la cuenta Oficina
+  const desdeOficina = cmAjusteTipoActual==="ingresoOficina", tipo = desdeOficina ? "ingreso" : cmAjusteTipoActual;
   let ok = true;
   if(!fechaISO) ok = false;
   if(monto<=0) ok = false;
@@ -11943,7 +11959,7 @@ function cmAddAjuste(){
   cmState.ajustes.push({
     nro: "Ajuste "+cmState.nextAjusteNro,
     fechaImpISO: todayISO(), fechaAjusteISO: fechaISO,
-    tipo, monto, observaciones: obs, registradoPor: cmRegistradoPorActual(),
+    tipo, monto, observaciones: obs, registradoPor: cmRegistradoPorActual(), ...(desdeOficina ? { desdeOficina:true } : {}),
     seq: cmState.nextSeq++
   });
   cmState.nextAjusteNro++;
@@ -12533,7 +12549,7 @@ function cmRenderUltimoCierre(){
 function cmBuildResumenFilas(cierre){
   const filas = [];
   (cierre.retirosImputados||[]).forEach(r=> filas.push({fecha:r.fechaImputacionISO||cierre.fecha, fechaMov:r.fechaMovISO, detalle:cmDetalleRetiro(r), debe:0, haber:r.monto, retiro:true}));
-  (cierre.ajustes||[]).filter(a=>a.tipo==="ingreso").forEach(a=> filas.push({fecha:a.fechaImpISO||cierre.fecha, fechaMov:a.fechaAjusteISO, detalle:"Ajuste (ingreso) · "+a.observaciones, debe:0, haber:a.monto}));
+  (cierre.ajustes||[]).filter(a=>a.tipo==="ingreso").forEach(a=> filas.push({fecha:a.fechaImpISO||cierre.fecha, fechaMov:a.fechaAjusteISO, detalle:(a.desdeOficina?"Ajuste (ingreso desde Oficina) · ":"Ajuste (ingreso) · ")+a.observaciones, debe:0, haber:a.monto}));
   (cierre.salidas||[]).forEach(s=> filas.push({fecha:s.fechaImpISO||cierre.fecha, fechaMov:s.fechaSalidaISO, detalle:"Salida · "+s.proveedor+(s.ordenId?" (paga "+s.ordenId+")":"")+(s.obs?" ("+s.obs+")":""), debe:s.monto, haber:0}));
   (cierre.ajustes||[]).filter(a=>a.tipo==="diferencia").forEach(a=> filas.push({fecha:a.fechaImpISO||cierre.fecha, fechaMov:a.fechaAjusteISO, detalle:"Ajuste (diferencia) · "+a.observaciones, debe:a.monto, haber:0}));
   (cierre.retirosOficina||[]).forEach(r=> filas.push({fecha:r.fechaImpISO||cierre.fecha, fechaMov:r.fechaMovISO, detalle:"Retiro a oficina"+(r.obs?" ("+r.obs+")":""), debe:r.monto, haber:0}));
@@ -12613,9 +12629,10 @@ function cmGoTab(tab){
   const scope = document.getElementById("cmSubnav");
   scope.querySelectorAll(".pagos-tab").forEach(t=>t.classList.toggle("active", t.dataset.cmpane===tab));
   scope.querySelectorAll(".pagos-pane").forEach(p=>p.classList.remove("active"));
-  const target = document.getElementById(tab==="historial" ? "cmpaneHistorial" : "cmpaneImputacion");
+  const target = document.getElementById(tab==="historial" ? "cmpaneHistorial" : tab==="oficina" ? "cmpaneOficina" : "cmpaneImputacion");
   if(target) target.classList.add("active");
   if(tab==="historial") cmRenderHistorialTabla();
+  if(tab==="oficina" && typeof cmOfiAbrir==="function") cmOfiAbrir();
 }
 function cmRenderHistorialTabla(){
   const tbl = document.getElementById("cmTablaHistorial");
@@ -13026,9 +13043,13 @@ function arPartesOrden(o){
   if(ps && ps.length){ const tot = ps.reduce((a,x)=>a+x.peso,0); if(tot>0) return ps.map(x=>({ concepto:x.concepto, rubro:x.rubro, f:x.peso/tot })); }
   return [{ concepto:o.concepto, rubro:o.rubro, f:1 }];
 }
+/* 28/12/2026: "Por cuenta de terceros" = pagos que hace Che Mono por otro. No son gasto propio: no entran al
+   análisis de resultados; quedan como crédito a cobrar en la cuenta Oficina (igual que en La Fortaleza). */
+function arEsTercero(o){ return /^por cuenta de terceros$/i.test(String((o&&o.concepto)||"").trim()); }
 function arGastosRango(desde, hasta){
   const cats = new Map(); let total = 0;
   arState.ordenes.forEach(o=>{
+    if(arEsTercero(o)) return;
     const v = arGastoEnRango(o, desde, hasta); if(!v) return;
     const vistas = new Set();
     arPartesOrden(o).forEach(pt=>{
@@ -17356,7 +17377,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
 (function(){
   var NAV = {
     ventas:   [["Facturación",'#ventasSubnav [data-vpane="resumen"]'],["Análisis de resultados",'#ventasSubnav [data-vpane="analisis"]']],
-    cajaMayor:[["Nuevo cierre de caja",'#cmSubnav [data-cmpane="imputacion"]'],["Historial de cierres de caja",'#cmSubnav [data-cmpane="historial"]']],
+    cajaMayor:[["Nuevo cierre de caja",'#cmSubnav [data-cmpane="imputacion"]'],["Historial de cierres de caja",'#cmSubnav [data-cmpane="historial"]'],["Cuenta Oficina",'#cmSubnav [data-cmpane="oficina"]']],
     pagos:    [["Lista de órdenes",'#pagosSubnav [data-pane="lista"]'],["Cuentas Corrientes",'#pagosSubnav [data-pane="cuentas"]']],
     costeo:   [["Carga de compras",'#costeoSubnav [data-cxtab="compras"]'],["Insumos",'#costeoSubnav [data-cxtab="insumos"]'],["Recetas",'#costeoSubnav [data-cxtab="recetas"]'],["Lista de precios",'#costeoSubnav [data-cxtab="precios"]']],
     stock:    [["Nuevo conteo de stock",'#stockSubnav [data-sktab="conteos"]'],["Nuevo conteo de producción",'#stockSubnav [data-sktab="produccion"]'],["Cómputo de stock",'#stockSubnav [data-sktab="computo"]']],
@@ -19282,6 +19303,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
     const prorr = [];
     const cat = c=>{ if(!cats.has(c)) cats.set(c, { name:c, total:0, fact:0, subs:new Map(), subsFact:new Map(), n:0 }); return cats.get(c); };
     arState.ordenes.forEach(o=>{
+      if(arEsTercero(o)) return;
       const v = arGastoEnRango(o, desde, hasta), f = typeof arFechaImput==="function" ? arFechaImput(o) : o.fecha_comprobante;
       const fa = (f>=desde && f<=hasta) ? arImporteOrden(o) : 0;
       if(!v && !fa) return;
@@ -19622,6 +19644,257 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
         render();
       }catch(err){ ev.target.disabled = false; ev.target.textContent = "Generar adicional"; showToast("No se pudo generar el adicional: "+(err.message||err), "warn"); }
     };
+  };
+})();
+</script>
+<style>
+  /* ===== Cuenta Oficina (28/12/2026) ===== */
+  .ofi-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px;}
+  .ofi-kpi{background:#fff;border:1px solid var(--border);border-radius:14px;padding:14px 16px;}
+  .ofi-kpi .l{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--text-3);}
+  .ofi-kpi .v{font-size:22px;font-weight:800;color:var(--text-1);margin-top:4px;font-variant-numeric:tabular-nums;}
+  .ofi-kpi .s{font-size:11.5px;color:var(--text-3);margin-top:2px;}
+  .ofi-kpi.hl{background:var(--navy,#1F2A56);border-color:var(--navy,#1F2A56);} .ofi-kpi.hl .l,.ofi-kpi.hl .s{color:rgba(255,255,255,.7);} .ofi-kpi.hl .v{color:#fff;}
+  .ofi-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:18px;align-items:start;}
+  .ofi-form{background:#fff;border:1px solid var(--border);border-radius:14px;padding:16px 18px;}
+  .ofi-form .form-section-title:first-child{margin-top:0;}
+  .ofi-form input[type=date],.ofi-form input[type=month],.ofi-form input[type=text]{width:100%;box-sizing:border-box;}
+  .ofi-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);font-size:12.5px;}
+  .ofi-row:last-child{border-bottom:0;}
+  .ofi-row .tx{flex:1;min-width:0;color:var(--text-1);font-weight:600;} .ofi-row .tx small{display:block;font-weight:500;color:var(--text-3);margin-top:2px;}
+  .ofi-row .mt{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .ofi-row button{border:0;background:#1F2A56;color:#fff;font:inherit;font-size:11.5px;font-weight:700;padding:6px 12px;border-radius:8px;cursor:pointer;white-space:nowrap;}
+  .ofi-ter{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;margin-left:6px;white-space:nowrap;}
+  .cell.pg-flex:has(> .ofi-ter){flex-wrap:wrap;row-gap:4px;} .cell.pg-flex > .ofi-ter{margin-left:0;} /* el aviso baja de renglón y se lee completo */
+  .ofi-ter.warn{background:#FFF4D6;color:#8A5A00;border:1px solid #F3D27A;} .ofi-ter.ok{background:#E7F6EC;color:#137B44;border:1px solid #B7E2C6;}
+  .ofi-terbox{margin:12px 0 4px;padding:12px 14px;border-radius:12px;font-size:12.5px;line-height:1.5;}
+  .ofi-terbox.warn{background:#FFF8E6;border:1px solid #F5D37A;color:#5C4500;} .ofi-terbox.ok{background:#EEF8F1;border:1px solid #BFE5CB;color:#1D5A35;} .ofi-terbox.info{background:#F4F8FF;border:1px solid #D8E4FA;color:var(--text-2);}
+  .ofi-terbox b{color:inherit;} .ofi-terbox .cb{font-size:11.5px;opacity:.85;margin-top:4px;}
+  .ofi-terbox button{margin-top:8px;border:0;background:#1F2A56;color:#fff;font:inherit;font-size:12px;font-weight:700;padding:7px 14px;border-radius:8px;cursor:pointer;}
+  .ofi-chk{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#F8FAFD;cursor:pointer;font-size:12.5px;line-height:1.45;}
+  .ofi-chk input{margin-top:3px;width:16px;height:16px;accent-color:#1F2A56;flex:0 0 auto;} .ofi-chk small{display:block;color:var(--text-3);margin-top:2px;}
+  .ofi-del{all:unset;cursor:pointer;color:var(--text-3);font-size:11px;font-weight:700;margin-left:8px;} .ofi-del:hover{color:#B42318;}
+  .ofi-src{display:inline-block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;padding:1px 6px;border-radius:5px;background:#EEF1F8;color:var(--text-2);margin-right:6px;}
+  @media (max-width:900px){ .ofi-grid,.ofi-kpis{grid-template-columns:1fr;} }
+</style>
+<script>
+/* =====================================================================
+   CUENTA OFICINA (28/12/2026, pedido de Pancho) — mismo funcionamiento que en La Fortaleza.
+   Se opera desde Caja Mayor › Cuenta Oficina. Saldo = saldo inicial + movimientos posteriores:
+   · se suman solos: retiros a oficina de los cierres de Caja Mayor y reintegros de terceros;
+   · restan solos: ajustes "Ingreso desde Oficina" de Caja Mayor y órdenes pagadas con el método "Oficina";
+   · cargas manuales (cm_oficina_movs): ingreso, egreso y pago de dividendos.
+   Además, "a cobrar a terceros" = órdenes "Por cuenta de terceros" pagadas por Che Mono, menos sus reintegros
+   (cm_oficina_movs tipo cobro_tercero, con orden_id).
+   Diferencias con La Fortaleza: no hay pagos de Posnet ni extracto del Galicia (Che Mono no los carga), y el
+   reintegro sólo lo registra quien opera Caja Mayor; desde Pagos (cajeros) se ve el aviso, sin el botón.
+   ===================================================================== */
+(function(){
+  const S = window.OFI = { loaded:false, loading:null, movs:[], hist:[], ordenes:[], tipoMov:"ingreso", conGalicia:false };
+  const esT = o => /^por cuenta de terceros$/i.test(String((o&&o.concepto)||"").trim());
+  const fpag = o => String((o && (o.fecha_pago || o.fechaPago)) || "").slice(0,10);
+  const r2 = v => Math.round(v*100)/100;
+  const money = v => (v<0?"−":"")+"$"+Math.abs(Number(v)||0).toLocaleString("es-AR",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const dmy = iso => iso ? String(iso).slice(8,10)+"/"+String(iso).slice(5,7)+"/"+String(iso).slice(0,4) : "—";
+  const hoy = ()=>{ const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); };
+  const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  /* 18/12/2026: mismo separador que en el resto de los montos del sitio (attachMoneyMask: $1.234.567,89).
+     Con conSigno, un "-" al principio deja el monto negativo (saldo inicial, ajuste por diferencia). */
+  S.mask = function(id, conSigno){
+    const el = document.getElementById(id); if(!el || el.dataset.ofiMask) return; el.dataset.ofiMask = "1";
+    el.addEventListener("input", ()=>{
+      const neg = conSigno && /^\s*[-−]/.test(el.value), dig = el.value.replace(/[^\d]/g,"");
+      el.value = dig ? (neg?"−":"") + fmtMoneyFromDigits(dig) : (neg ? "−" : "");
+    });
+  };
+  S.leer = function(v){ const t = String(v||"").trim(); if(!/\d/.test(t)) return NaN; return (/^[-−]/.test(t) ? -1 : 1) * parseMoneyInput(t); };
+  const quien = ()=> (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : null;
+  const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  const mesTxt = m => MESES[Number(m.slice(5,7))-1]+" "+m.slice(0,4);
+  S.esTercero = esT; S.money = money;
+  S.puedeOperar = ()=> tieneSubseccion("cajaMayor", "oficina");
+
+  /* ---------- cálculo (compartido con el Estado de resultados) ---------- */
+  S.calc = function(d, corte){
+    const movs = d.movs||[], cob = new Map();
+    movs.forEach(x=>{ if(x.tipo==="cobro_tercero" && x.orden_id && x.fecha<=corte) cob.set(x.orden_id, (cob.get(x.orden_id)||0) + (Number(x.monto)||0)); });
+    const TL = (d.ordenes||[]).filter(o=>esT(o) && o.estado==="Pagado" && fpag(o) && fpag(o)<=corte)
+      .map(o=>{ const m = Number(o.monto)||0, c = cob.get(o.id)||0; return { o, m, c, pend:r2(m-c) }; })
+      .filter(x=>x.pend>0.005).sort((a,b)=>fpag(a.o).localeCompare(fpag(b.o)));
+    const T = { L:TL, total:r2(TL.reduce((a,x)=>a+x.pend,0)) };
+    const ini = movs.find(x=>x.tipo==="saldo_inicial"), L = [];
+    if(!ini) return { saldo:null, caja:null, L, T, ini:null };
+    const f0 = ini.fecha, en = f=>f && f>f0 && f<=corte;
+    (d.hist||[]).forEach(h=>{
+      (h.retirosOficina||[]).forEach(x=>{ const f = x.fechaMovISO||h.fecha; if(en(f)) L.push({ f, src:"Caja Mayor", d:"Retiro a oficina · cierre N° "+(h.numero||"")+(x.obs?" · "+x.obs:""), v:Number(x.monto)||0 }); });
+      (h.ajustes||[]).forEach(a=>{ const of = a.desdeOficina===true || (a.desdeOficina===undefined && a.tipo==="ingreso" && /oficina/i.test(a.observaciones||""));
+        const f = a.fechaAjusteISO||h.fecha; if(of && a.tipo==="ingreso" && en(f)) L.push({ f, src:"Caja Mayor", d:"Ingreso desde Oficina a Caja Mayor · cierre N° "+(h.numero||"")+(a.observaciones?" · "+a.observaciones:""), v:-(Number(a.monto)||0) }); });
+    });
+    (d.ordenes||[]).forEach(o=>{ if(o.estado==="Pagado" && /^oficina$/i.test(String(o.metodo||"").trim()) && en(fpag(o))) L.push({ f:fpag(o), src:"Orden", d:o.id+" · "+(o.proveedor||"")+(o.concepto?" · "+o.concepto:""), v:-(Number(o.monto)||0), orden:o.id }); });
+    movs.forEach(x=>{ if(x.tipo!=="saldo_inicial" && en(x.fecha)) L.push({ f:x.fecha, src:x.tipo==="cobro_tercero"?"Reintegro":x.tipo==="dividendos"?"Dividendos":x.contrapartida==="galicia"?"↔ Galicia":"Manual", d:x.detalle||x.tipo, v:Number(x.monto)||0, id:x.id, por:x.creado_por }); });
+    L.sort((a,b)=>a.f<b.f?-1:a.f>b.f?1:0);
+    const caja = r2((Number(ini.monto)||0) + L.reduce((a,x)=>a+x.v,0));
+    return { saldo:r2(caja + T.total), caja, L, ini, T };
+  };
+  S.datos = ()=>({ movs:S.movs, hist:S.hist, ordenes:S.ordenes });
+
+  /* ---------- carga ---------- */
+  S.cargar = function(force){
+    if(S.loading) return S.loading;
+    if(S.loaded && !force) return Promise.resolve();
+    S.loading = (async ()=>{
+      try{
+        const [m, h, o] = await Promise.all([
+          sb.from("cm_oficina_movs").select("*").order("fecha").then(r=>r.data||[], ()=>[]),
+          sb.from("cm_caja_mayor_estado").select("hist:estado->historialCierres").eq("id",1).maybeSingle().then(r=>(r.data && r.data.hist)||[], ()=>[]),
+          sb.from("cm_ordenes").select("id,estado,metodo,monto,fecha_pago,concepto,proveedor,notas").eq("estado","Pagado")
+            .or('metodo.ilike.oficina,concepto.eq."Por cuenta de terceros"').then(r=>r.data||[], ()=>[])
+        ]);
+        S.movs = m; S.hist = Array.isArray(h) ? h : []; S.ordenes = o; S.loaded = true;
+      } finally { S.loading = null; }
+    })();
+    return S.loading;
+  };
+  S.cobrado = id => S.movs.filter(x=>x.tipo==="cobro_tercero" && x.orden_id===id).reduce((a,x)=>a+(Number(x.monto)||0),0);
+  S.estadoTercero = o => { if(!esT(o) || o.estado!=="Pagado") return null; const m = Number(o.monto)||0, c = S.cobrado(o.id); return { m, c, pend:r2(m-c) }; };
+  S.refrescar = async function(){
+    await S.cargar(true);
+    try{ if(typeof renderList==="function") renderList(); }catch(e){}
+    try{ if(typeof openOrderId!=="undefined" && openOrderId){ const o = (typeof ordenes!=="undefined" ? ordenes : []).find(x=>x.id===openOrderId); if(o) S.pagosBox(o); } }catch(e){}
+    try{ cmOfiRender(); }catch(e){}
+  };
+  async function insertar(fila, ok){
+    const { error } = await sb.from("cm_oficina_movs").insert({ ...fila, creado_por:quien() });
+    if(error){ showToast(/duplicate|unique/i.test(error.message) ? "Ya hay un registro igual (ej. los dividendos de ese mes ya están registrados)." : "No se pudo guardar: "+error.message, "warn"); return false; }
+    try{ await sb.from("cm_historial").insert({ usuario_id:currentPerfil?currentPerfil.id:null, usuario_nombre:currentPerfil?currentPerfil.nombre:"—",
+      accion:"Cuenta Oficina: "+({cobro_tercero:"reintegro de tercero",dividendos:"pago de dividendos",saldo_inicial:"saldo inicial",ajuste:"movimiento"}[fila.tipo]||fila.tipo),
+      detalle:(fila.detalle||"")+" · "+money(fila.monto), modulo:"cajaMayor" }); }catch(e){}
+    showToast(ok); await S.refrescar(); return true;
+  }
+  S.insertar = insertar;
+
+  /* ---------- reintegro de un gasto por cuenta de terceros ---------- */
+  S.registrarReintegro = async function(id){
+    if(!S.puedeOperar()){ showToast("El reintegro lo registra quien opera Caja Mayor.", "warn"); return; }
+    await S.cargar();
+    const o = S.ordenes.find(x=>x.id===id) || (typeof ordenes!=="undefined" ? ordenes.find(x=>x.id===id) : null);
+    if(!o){ showToast("No se encontró la orden "+id, "warn"); return; }
+    const pend = r2((Number(o.monto)||0) - S.cobrado(id));
+    if(pend<=0.005){ showToast("Esta orden ya está reintegrada.", "warn"); return; }
+    const f = prompt("Reintegro de "+id+"\nFecha en que entró la plata a la cuenta Che Mono de la oficina (dd/mm/aaaa):", dmy(hoy()));
+    if(!f) return; const mm = f.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(!mm){ showToast("Fecha inválida", "warn"); return; }
+    const iso = mm[3]+"-"+mm[2].padStart(2,"0")+"-"+mm[1].padStart(2,"0");
+    const ms = prompt("Monto reintegrado (pendiente "+money(pend)+"):", fmtMoneyFromDigits(String(Math.round(pend*100))));
+    if(ms==null) return; const t = ms.replace(/[^\d,]/g,""), monto = t ? Number(t.replace(",", ".")) : NaN;   // formato $1.234.567,89
+    if(!isFinite(monto) || monto<=0 || monto>pend+0.005){ showToast("Monto inválido: tiene que ser mayor a 0 y no más que lo pendiente.", "warn"); return; }
+    await insertar({ fecha:iso, tipo:"cobro_tercero", monto:r2(monto), orden_id:id, ref:"ter:"+id+":"+Date.now(),
+      detalle:"Reintegro de tercero · "+id+(o.notas?" · "+String(o.notas).slice(0,80):"") },
+      monto>=pend-0.005 ? "Reintegro registrado: la orden quedó saldada" : "Reintegro parcial registrado: quedan "+money(pend-monto));
+  };
+  S.borrar = async function(id){
+    const x = S.movs.find(m=>String(m.id)===String(id)); if(!x) return;
+    if(!confirm("¿Eliminar este movimiento de la cuenta Oficina?\n\n"+(x.detalle||x.tipo)+" · "+money(x.monto)+" · "+dmy(x.fecha))) return;
+    const { error } = await sb.from("cm_oficina_movs").delete().eq("id", x.id);
+    if(error){ showToast("No se pudo eliminar: "+error.message, "warn"); return; }
+    try{ await sb.from("cm_historial").insert({ usuario_id:currentPerfil?currentPerfil.id:null, usuario_nombre:currentPerfil?currentPerfil.nombre:"—", accion:"Cuenta Oficina: eliminó un movimiento", detalle:(x.detalle||x.tipo)+" · "+money(x.monto), modulo:"cajaMayor" }); }catch(e){}
+    showToast("Movimiento eliminado"); await S.refrescar();
+  };
+
+  /* ---------- Pagos: aviso en el listado y en el detalle de la orden ---------- */
+  S.pagosBox = function(o){
+    const box = document.getElementById("pgTerBox"); if(!box) return;
+    if(!o || !esT(o)){ box.style.display = "none"; box.innerHTML = ""; return; }
+    box.style.display = "";
+    if(o.estado!=="Pagado"){ box.className = "ofi-terbox info"; box.innerHTML = `<b>Por cuenta de terceros.</b> No es gasto de Che Mono: cuando se pague, queda <b>a cobrar</b> en la cuenta Oficina hasta registrar el reintegro.`; return; }
+    if(!S.loaded){ box.className = "ofi-terbox info"; box.innerHTML = "Consultando el reintegro…"; S.cargar().then(()=>S.pagosBox(o)); return; }
+    const e = S.estadoTercero(o), cobs = S.movs.filter(x=>x.tipo==="cobro_tercero" && x.orden_id===o.id);
+    const lista = cobs.length ? `<div class="cb">${cobs.map(x=>"Reintegro del "+dmy(x.fecha)+": "+money(x.monto)+(x.creado_por?" ("+esc(x.creado_por)+")":"")).join(" · ")}</div>` : "";
+    if(e.pend>0.005){ box.className = "ofi-terbox warn";
+      box.innerHTML = `<b>⚠ A cobrar al tercero: ${money(e.pend)}</b>${e.c?` <span style="opacity:.8">(reintegrado ${money(e.c)} de ${money(e.m)})</span>`:""}<br>Pago por cuenta de terceros: no es gasto de Che Mono. Queda pendiente hasta que la oficina pase la plata a la cuenta Che Mono.${lista}
+        ${S.puedeOperar() ? `<div><button type="button" onclick="OFI.registrarReintegro('${esc(o.id)}')">Registrar reintegro</button></div>` : `<div class="cb">El reintegro lo registra quien opera Caja Mayor.</div>`}`; }
+    else { box.className = "ofi-terbox ok"; box.innerHTML = `<b>✓ Reintegrada</b> · el tercero devolvió ${money(e.m)} a la cuenta Oficina.${lista}`; }
+  };
+  (function(){
+    if(typeof GRID_COLUMNS==="undefined") return;
+    const col = GRID_COLUMNS.find(c=>c.id==="estado"); if(!col) return;
+    const _c = col.cell;
+    col.cell = function(o){
+      const h = _c(o); if(!esT(o) || o.estado!=="Pagado") return h;
+      if(!S.loaded){ if(!S.loading) S.cargar().then(()=>{ try{ renderList(); }catch(e){} }); return h; }
+      const e = S.estadoTercero(o);
+      const tag = e.pend>0.005 ? `<span class="ofi-ter warn" title="Por cuenta de terceros: falta el reintegro de ${money(e.pend)}">⚠ A cobrar</span>`
+                               : `<span class="ofi-ter ok" title="Por cuenta de terceros: reintegrada">✓ Reintegrada</span>`;
+      const i = h.lastIndexOf("</div>"); return i<0 ? h+tag : h.slice(0,i)+tag+h.slice(i);
+    };
+  })();
+
+  /* ---------- Caja Mayor › Cuenta Oficina ---------- */
+  window.cmOfiAbrir = async function(){
+    const el = document.getElementById("cmOfiBody"); if(!el) return;
+    if(!S.loaded) el.innerHTML = `<div class="cm-empty-mini" style="padding:30px">Cargando la cuenta Oficina…</div>`;
+    await S.cargar(true); cmOfiRender();
+  };
+  window.cmOfiTipo = function(t){ S.tipoMov = t; cmOfiRender(true); };
+  window.cmOfiRender = function(keep){
+    const el = document.getElementById("cmOfiBody"); if(!el || !S.loaded) return;
+    const keepVals = {}; if(keep) ["ofiFecha","ofiMonto","ofiDet","ofiMes"].forEach(i=>{ const x = document.getElementById(i); if(x) keepVals[i] = x.value; });
+    const C = S.calc(S.datos(), "9999-12-31"), t = S.tipoMov;
+    const chip = (k, n)=>`<div class="status-chip${t===k?" active":""}" onclick="cmOfiTipo('${k}')">${n}</div>`;
+    const kpis = `<div class="ofi-kpis">
+      <div class="ofi-kpi"><div class="l">Plata en la cuenta</div><div class="v">${C.caja==null?"—":money(C.caja)}</div><div class="s">${C.ini?"desde el saldo inicial del "+dmy(C.ini.fecha):"falta el saldo inicial"}</div></div>
+      <div class="ofi-kpi"><div class="l">A cobrar a terceros</div><div class="v">${money(C.T.total)}</div><div class="s">${C.T.L.length} orden${C.T.L.length===1?"":"es"} sin reintegrar</div></div>
+      <div class="ofi-kpi hl"><div class="l">Total cuenta Oficina</div><div class="v">${C.saldo==null?"—":money(C.saldo)}</div><div class="s">plata + a cobrar</div></div></div>`;
+    const ini = `<div class="form-section-title">Saldo inicial</div>
+      ${C.ini ? `<div class="hint-center-ventas" style="text-align:left;margin:-6px 0 10px 1px">${money(C.ini.monto)} al ${dmy(C.ini.fecha)}${C.ini.creado_por?" · "+esc(C.ini.creado_por):""}. Los movimientos se cuentan desde el día siguiente.</div>` : `<div class="hint-center-ventas" style="text-align:left;margin:-6px 0 10px 1px;color:#8A5A00">Cargá la plata que había en la cuenta Oficina en una fecha: desde ahí se suman los movimientos.</div>`}
+      <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiIniF" value="${C.ini?C.ini.fecha:""}"></div><div class="field"><label>Saldo</label><input type="text" id="ofiIniM" inputmode="numeric" placeholder="$0,00 (− adelante si es negativo)"></div></div>
+      <div class="cm-add-salida-row"><button type="button" class="cm-btn-add" onclick="cmOfiSaldoIni()">${C.ini?"Cambiar saldo inicial":"Guardar saldo inicial"}</button></div>`;
+    const form = `<div class="ofi-form">
+      <div class="form-section-title">Nuevo movimiento</div>
+      <div class="status-select-wrap" style="margin-bottom:14px">${chip("ingreso","Ingreso")}${chip("egreso","Egreso")}${chip("dividendos","Pago de dividendos")}</div>
+      <div class="field-row"><div class="field"><label>Fecha</label><input type="date" id="ofiFecha" value="${keepVals.ofiFecha||hoy()}"></div>
+        <div class="field"><label>Monto</label><input type="text" id="ofiMonto" inputmode="numeric" placeholder="$0,00" value="${esc(keepVals.ofiMonto||"")}"></div></div>
+      ${t!=="dividendos" ? `<label class="ofi-chk"><input type="checkbox" id="ofiGal" ${S.conGalicia?"checked":""} onchange="OFI.conGalicia=this.checked;cmOfiRender(true)"><span><b>${t==="ingreso"?"Viene del Banco Galicia":"Va al Banco Galicia"}</b><small>Transferencia entre cuentas propias: ${t==="ingreso"?"sale del Galicia y entra a Oficina":"sale de Oficina y entra al Galicia"}.</small></span></label>` : ""}
+      ${t==="dividendos" ? `<div class="field"><label>Mes de los dividendos</label><input type="month" id="ofiMes" value="${keepVals.ofiMes||""}"></div>` : ""}
+      <div class="field"><label>${t==="dividendos"?"Observaciones (opcional)":"Detalle"}</label><input type="text" id="ofiDet" placeholder="${t==="ingreso"?"Ej: aporte de la oficina":t==="egreso"?"Ej: pago en mano a…":"Ej: pagados por transferencia"}" value="${esc(keepVals.ofiDet||"")}"></div>
+      <div class="hint-center-ventas" style="text-align:left;margin:-4px 0 12px 1px">${t!=="dividendos" && S.conGalicia ? "Movimiento entre cuentas propias: no cambia la plata total de Che Mono." : t==="ingreso"?"Suma en la cuenta Oficina.":t==="egreso"?"Resta de la cuenta Oficina. Si es un gasto de Che Mono, mejor cargá la orden de pago con el método “Oficina”: se descuenta sola.":"Resta de la cuenta Oficina la distribución entre socios del mes (Estado de resultados)."} Los retiros a oficina e ingresos desde Oficina de Caja Mayor y las órdenes con método “Oficina” se suman solos.</div>
+      <div class="cm-add-salida-row"><button type="button" class="cm-btn-add" onclick="cmOfiGuardar()">Registrar ${t==="dividendos"?"pago de dividendos":t}</button></div>
+      ${ini}</div>`;
+    const ter = `<div class="cm-panel"><div class="cm-panel-head"><h3>A cobrar a terceros</h3><span class="cnt">${C.T.L.length}</span></div><div class="cm-panel-body">
+      ${C.T.L.length ? C.T.L.map(x=>`<div class="ofi-row"><span class="ofi-ter warn" style="margin:0">⚠</span><span class="tx">${esc(x.o.id)} · ${esc(x.o.notas||x.o.proveedor||"sin observaciones")}<small>pagada el ${dmy(fpag(x.o))}${x.o.metodo?" con "+esc(x.o.metodo):""}${x.c?" · reintegrado "+money(x.c)+" de "+money(x.m):""}</small></span><span class="mt">${money(x.pend)}</span><button type="button" onclick="OFI.registrarReintegro('${esc(x.o.id)}')">Registrar reintegro</button></div>`).join("")
+        : `<div class="cm-empty-mini" style="padding:18px">No hay pagos por cuenta de terceros pendientes de reintegro.</div>`}</div></div>`;
+    let movs = `<div class="cm-empty-mini" style="padding:18px">${C.ini?"Sin movimientos desde el saldo inicial.":"Cargá el saldo inicial para ver los movimientos."}</div>`;
+    if(C.ini && C.L.length){
+      let run = Number(C.ini.monto)||0; const rows = C.L.map(x=>{ run = r2(run + x.v); return { ...x, run }; }).reverse();
+      movs = `<table class="cm-table"><thead><tr><th>Fecha</th><th>Movimiento</th><th style="text-align:right">Monto</th><th style="text-align:right">Saldo</th></tr></thead><tbody>
+        ${rows.map(x=>`<tr><td class="c-fecha">${dmy(x.f)}</td><td style="white-space:normal"><span class="ofi-src">${esc(x.src)}</span>${esc(x.d)}${x.por?` <span style="color:var(--text-3)">· ${esc(x.por)}</span>`:""}${x.id?`<button type="button" class="ofi-del" onclick="OFI.borrar('${x.id}')">eliminar</button>`:""}</td><td class="c-monto" style="color:${x.v<0?"#B42318":"#137B44"}">${x.v>0?"+":""}${money(x.v)}</td><td class="c-monto">${money(x.run)}</td></tr>`).join("")}
+        <tr><td class="c-fecha">${dmy(C.ini.fecha)}</td><td><span class="ofi-src">Inicio</span>Saldo inicial</td><td></td><td class="c-monto">${money(C.ini.monto)}</td></tr></tbody></table>`;
+    }
+    setTimeout(()=>{ S.mask("ofiMonto"); S.mask("ofiIniM", true); }, 0);
+    el.innerHTML = kpis + `<div class="ofi-grid"><div>${form}</div><div>${ter}<div class="cm-panel" style="margin-top:18px"><div class="cm-panel-head"><h3>Movimientos</h3><span class="cnt">${C.L.length}</span></div><div class="cm-panel-body">${movs}</div></div></div></div>`;
+  };
+  window.cmOfiGuardar = async function(){
+    const t = S.tipoMov, fecha = (document.getElementById("ofiFecha")||{}).value, monto = S.leer((document.getElementById("ofiMonto")||{}).value), det = ((document.getElementById("ofiDet")||{}).value||"").trim();
+    if(!fecha){ showToast("Elegí la fecha del movimiento.", "warn"); return; }
+    if(!isFinite(monto) || monto<=0){ showToast("El monto tiene que ser mayor a 0 (el tipo de movimiento define si suma o resta).", "warn"); return; }
+    if(t==="dividendos"){
+      const mes = (document.getElementById("ofiMes")||{}).value; if(!mes){ showToast("Elegí el mes de los dividendos.", "warn"); return; }
+      await insertar({ fecha, tipo:"dividendos", monto:-r2(monto), ref:"div:"+mes, detalle:"Pago de dividendos · "+mesTxt(mes)+(det?" · "+det:"") }, "Pago de dividendos registrado");
+      return;
+    }
+    const gal = !!S.conGalicia;
+    if(!det && !gal){ showToast("Agregá un detalle que explique el movimiento.", "warn"); return; }
+    const pre = gal ? (t==="egreso" ? "Transferencia a Banco Galicia" : "Transferencia desde Banco Galicia") : (t==="egreso" ? "Egreso" : "Ingreso");
+    const fila = { fecha, tipo:"ajuste", monto:t==="egreso" ? -r2(monto) : r2(monto), detalle:pre+(det?" · "+det:"") };
+    if(gal) fila.contrapartida = "galicia";
+    await insertar(fila, gal ? pre+" registrada: sube una cuenta y baja la otra" : (t==="egreso" ? "Egreso registrado" : "Ingreso registrado"));
+  };
+  window.cmOfiSaldoIni = async function(){
+    const fecha = (document.getElementById("ofiIniF")||{}).value, monto = S.leer((document.getElementById("ofiIniM")||{}).value);
+    if(!fecha || !isFinite(monto)){ showToast("Completá la fecha y el saldo inicial.", "warn"); return; }
+    const prev = S.movs.find(x=>x.tipo==="saldo_inicial");
+    if(prev && !confirm("¿Reemplazar el saldo inicial ("+money(prev.monto)+" al "+dmy(prev.fecha)+") por "+money(monto)+" al "+dmy(fecha)+"?")) return;
+    if(prev){ const { error } = await sb.from("cm_oficina_movs").delete().eq("tipo","saldo_inicial"); if(error){ showToast("No se pudo reemplazar: "+error.message, "warn"); return; } }
+    await insertar({ fecha, tipo:"saldo_inicial", monto:r2(monto), detalle:"Saldo inicial de la cuenta Oficina" }, "Saldo inicial de la cuenta Oficina guardado");
   };
 })();
 </script>
