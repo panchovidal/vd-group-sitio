@@ -875,6 +875,17 @@
 .cm-cierre-banner .lbl{font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);}
 .cm-cierre-banner .val{font-size:15px;font-weight:800;color:var(--text-1);margin-top:1px;}
 .cm-cierre-banner .sep{width:1px;align-self:stretch;background:var(--border);}
+  .cm-curso{margin:12px 0 4px;background:#FFF6E5;border:1px solid #F3D39B;color:#8A4B00;border-radius:12px;padding:10px 14px;font-size:12.8px;line-height:1.5}
+  .cm-dlg-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px}
+  .cm-dlg{background:#fff;border-radius:16px;max-width:520px;width:100%;padding:20px 22px;box-shadow:0 20px 60px rgba(15,23,42,.3)}
+  .cm-dlg h3{margin:0 0 10px;font-size:17px;color:var(--navy)}
+  .cm-dlg .tx{white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--text-2);max-height:50vh;overflow:auto}
+  .cm-dlg .fe{display:block;margin-top:14px;font-size:12.5px;font-weight:700;color:var(--navy)}
+  .cm-dlg .fe input{display:block;margin-top:5px;padding:7px 10px;border:1px solid var(--border);border-radius:9px;font:inherit}
+  .cm-dlg .fe small{display:block;font-weight:500;color:var(--text-3);margin-top:4px}
+  .cm-dlg .bt{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+  .cm-dlg .bt button{border:none;border-radius:10px;padding:9px 16px;font-weight:700;cursor:pointer;font:inherit;font-weight:700}
+  .cm-dlg .bt .c{background:#F0F2F7;color:var(--navy)} .cm-dlg .bt .k{background:var(--navy);color:#fff}
 .cm-check-banner{display:flex;align-items:flex-start;gap:10px;border-radius:var(--radius-md);padding:12px 16px;font-size:12.8px;font-weight:700;max-width:900px;line-height:1.6;}
 .cm-check-banner svg{width:17px;height:17px;flex-shrink:0;margin-top:1px;}
 .cm-check-banner.ok{background:#E4F8ED;border:1px solid #B7E7C9;color:#137B44;}
@@ -3275,6 +3286,7 @@
                 <div class="sep"></div>
                 <div><div class="lbl">Saldo al último cierre</div><div class="val" id="cmUltimoMonto">—</div></div>
               </div>
+              <div id="cmAvisoCurso" class="cm-curso hidden"></div>
 
               <div class="cm-carga-grid">
                 <div>
@@ -4222,6 +4234,7 @@
                     <option value="pagos">Pagos</option>
                     <option value="sueldos">Sueldos</option>
                     <option value="cajaMayor">Caja Mayor</option>
+                    <option value="costeo">Costeo e ítems de facturas</option>
                     <option value="stock">Stock</option>
                     <option value="config">Configuración</option>
                   </select>
@@ -9818,26 +9831,29 @@ async function logHistorialConfig(accion, detalle){
     });
   }catch(e){ console.warn("No se pudo registrar en el historial:", e); }
 }
-let historialCache = [];
-async function loadHistorial(){
-  const { data, error } = await sb.from("cm_historial").select("*").order("fecha", { ascending:false }).limit(200);
-  if(error){ showToast("No se pudo cargar el historial de actividad", "warn"); historialCache = []; return; }
-  historialCache = data || [];
+let historialCache = [], historialPedido = 0;
+// El usuario y la sección se filtran en la base: así se ven los últimos 200 cambios de ese filtro, no los que queden entre los últimos 200 de todos.
+async function loadHistorial(usuario, modulo){
+  let q = sb.from("cm_historial").select("*").order("fecha", { ascending:false }).limit(200);
+  if(usuario) q = q.ilike("usuario_nombre", "%"+usuario.replace(/[\\%_]/g, "\\$&")+"%");
+  if(modulo) q = q.eq("modulo", modulo);
+  const { data, error } = await q;
+  if(error) showToast("No se pudo cargar el historial de actividad", "warn");
+  return error ? [] : (data || []);
 }
 async function renderActividad(){
-  await loadHistorial();
-  const f = (document.getElementById("actFiltroUsuario").value||"").trim().toLowerCase();
+  const f = (document.getElementById("actFiltroUsuario").value||"").trim();
   const modulo = document.getElementById("actFiltroModulo").value;
-  const rows = historialCache.filter(h=>
-    (!f || (h.usuario_nombre||"").toLowerCase().includes(f)) &&
-    (!modulo || (h.modulo||"config")===modulo)
-  );
+  const pedido = ++historialPedido, filas = await loadHistorial(f, modulo);
+  if(pedido!==historialPedido) return; // ya se pidió otro filtro
+  historialCache = filas;
+  const rows = historialCache;
   const el = document.getElementById("actividadList");
-  if(!rows.length){ el.innerHTML = `<div class="empty-mini">${historialCache.length?"Ningún registro coincide con ese filtro.":"Todavía no hay actividad registrada."}</div>`; return; }
+  if(!rows.length){ el.innerHTML = `<div class="empty-mini">${(f||modulo)?"Ningún registro coincide con ese filtro.":"Todavía no hay actividad registrada."}</div>`; return; }
   el.innerHTML = rows.map(h=>`
     <div class="config-list-row" style="align-items:flex-start;">
       <div style="flex:1;min-width:0;">
-        <div class="main-txt" style="white-space:normal;">${cfgEsc(h.accion)} <span class="tag" style="font-size:9.5px;">${({pagos:"Pagos",sueldos:"Sueldos",cajaMayor:"Caja Mayor",stock:"Stock",config:"Configuración"})[h.modulo||"config"] || "Configuración"}</span></div>
+        <div class="main-txt" style="white-space:normal;">${cfgEsc(h.accion)} <span class="tag" style="font-size:9.5px;">${({pagos:"Pagos",sueldos:"Sueldos",cajaMayor:"Caja Mayor",stock:"Stock",costeo:"Costeo",config:"Configuración"})[h.modulo||"config"] || "Configuración"}</span></div>
         <div class="sub-txt" style="display:block;margin-top:2px;font-weight:500;white-space:normal;">${cfgEsc(h.detalle||"")}</div>
       </div>
       <div style="text-align:right;flex-shrink:0;">
@@ -11000,17 +11016,23 @@ function requestBulkDelete(){
   document.getElementById("confirmOverlay").classList.add("show");
 }
 function closeConfirm(){ document.getElementById("confirmOverlay").classList.remove("show"); pendingDelete=null; }
+// Qué se eliminó, para el historial: orden, proveedor, monto, fecha de factura, estado y método de pago.
+function pgDetalleBorrado(ids){
+  return ids.map(id=>{ const o = ordenes.find(x=>x.id===id); if(!o) return id;
+    return id+" ("+[o.proveedor, (o.comprobanteTipo==="NC"?"−":"")+fmtMoney2(o.monto), o.fechaComprobante?"factura del "+isoToDMY(o.fechaComprobante):"", o.estado, o.metodo].filter(Boolean).join(", ")+")"; }).join("; ");
+}
 async function confirmDeleteAction(){
   if(!pendingDelete) return;
   const ids = pendingDelete.type==="single" ? [pendingDelete.id] : pendingDelete.ids;
   const paths = collectAdjuntoPaths(ids);
+  const detalle = pgDetalleBorrado(ids); // se arma antes de borrar: después la orden ya no existe
   const { error } = await sb.from("cm_ordenes").delete().in("id", ids);
   if(error){ showToast("No se pudo eliminar", "warn"); closeConfirm(); return; }
   if(paths.length) sb.storage.from(ADJUNTOS_BUCKET).remove(paths).catch(()=>{});
   ids.forEach(id=>selected.delete(id));
   ordenes = ordenes.filter(o=>!ids.includes(o.id));
   if(pendingDelete.type==="single"){ attachState.panel=[]; attachState.panelPago=[]; closePanel(); }
-  logHistorialOrden(ids.length===1 ? "Eliminó una orden de pago" : "Eliminó "+ids.length+" órdenes de pago", ids.join(", "));
+  logHistorialOrden(ids.length===1 ? "Eliminó una orden de pago" : "Eliminó "+ids.length+" órdenes de pago", detalle);
   showToast(ids.length===1 ? "Orden "+ids[0]+" eliminada" : ids.length+" órdenes eliminadas");
   closeConfirm(); pgRenderActive();
 }
@@ -12066,7 +12088,8 @@ async function cmCargarOrdenesEfectivo(){
   if(!wrap || !sel) return;
   try{
     const r = await sb.from("cm_ordenes").select("id,proveedor,concepto,rubro,monto,estado,metodo,fecha_comprobante")
-      .ilike("metodo","efectivo%").not("estado","in","(Pagado,Anulado)").order("fecha_comprobante");
+      .ilike("metodo","efectivo%caja mayor%").not("estado","in","(Pagado,Anulado)").order("fecha_comprobante");
+    // "Efectivo - Caja de adicion" sale de la caja del salón, no de Caja Mayor: no se ofrece acá
     cmOrdenesEfvo = r.error ? [] : (r.data||[]);
   }catch(e){ cmOrdenesEfvo = []; }
   const usadas = cmState.salidas.map(x=>x.ordenId).filter(Boolean);
@@ -12226,20 +12249,31 @@ function cmConfirmarCierre(){
     (cantVinc>0 ? "Se van a dar por pagadas "+cantVinc+" orden(es) en efectivo ya existentes ("+cmState.salidas.filter(x=>x.ordenId).map(x=>x.ordenId).join(", ")+").\n" : "")+
     (cantOrdenes+cantVinc>0 ? "\n" : "")+
     "¿Confirmás el cierre?";
-  if(!confirm(msg)) return;
-  cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo);
+  // 10/12/2026 — diálogo propio con la fecha del cierre (antes era siempre "hoy")
+  cmDialogo({ titulo:"Cerrar Caja Mayor", texto:msg, fecha:true, ok:"Confirmar cierre" }).then(r=>{
+    if(!r) return;
+    cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo, r.fecha);
+  });
 }
-async function cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo){
-  const hoy = todayISO();
+async function cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo, fechaCierre){
+  const hoy = fechaCierre || todayISO();
+  if(cmState.cerrando) return;
+  cmState.cerrando = true;
+  try{ return await cmEjecutarCierre2(hoy, saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo); }
+  finally{ cmState.cerrando = false; cmRenderAvisoCurso(); }
+}
+async function cmEjecutarCierre2(hoy, saldoInicial, totalRetiros, totalSalidas, totalAjusteIngreso, totalAjusteDiferencia, totalOficina, saldo){
+  // 10/12/2026 — antes de tocar nada: sesión vigente y conexión con la base (el cierre del 03/12 no llegó a grabarse)
+  if(!(await cmVerificarConexion())) return;
   const creadoPorId = (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.id : null;
   const creadoPorNombre = (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.nombre : "—";
   const nuevasOrdenes = [], ordenesPagadas = [];
   // Órdenes en efectivo vinculadas: se verifica que sigan pendientes antes de tocar nada
   for(const salida of cmState.salidas.filter(x=>x.ordenId)){
     const chk = await sb.from("cm_ordenes").select("id,estado,monto").eq("id", salida.ordenId).maybeSingle();
-    if(chk.error || !chk.data){ showToast("No se encontró la orden "+salida.ordenId+" vinculada a '"+salida.nro+"'. El cierre se canceló.", "warn"); return; }
-    if(chk.data.estado==="Pagado" || chk.data.estado==="Anulado"){ showToast("La orden "+salida.ordenId+" ya figura como "+chk.data.estado+": quitá '"+salida.nro+"' antes de cerrar. El cierre se canceló.", "warn"); return; }
-    if(Math.round(Number(chk.data.monto)*100)!==Math.round(Number(salida.monto)*100)){ showToast("El monto de la orden "+salida.ordenId+" cambió desde que se cargó la salida: quitá '"+salida.nro+"' y volvé a agregarla. El cierre se canceló.", "warn"); return; }
+    if(chk.error || !chk.data){ cmAlerta("El cierre no se completó", "No se encontró la orden "+salida.ordenId+" vinculada a '"+salida.nro+"'. El cierre se canceló."); return; }
+    if(chk.data.estado==="Pagado" || chk.data.estado==="Anulado"){ cmAlerta("El cierre no se completó", "La orden "+salida.ordenId+" ya figura como "+chk.data.estado+": quitá '"+salida.nro+"' antes de cerrar. El cierre se canceló."); return; }
+    if(Math.round(Number(chk.data.monto)*100)!==Math.round(Number(salida.monto)*100)){ cmAlerta("El cierre no se completó", "El monto de la orden "+salida.ordenId+" cambió desde que se cargó la salida: quitá '"+salida.nro+"' y volvé a agregarla. El cierre se canceló."); return; }
   }
   // Los ajustes (ingreso o diferencia) y el retiro a oficina son movimientos
   // internos de Caja Mayor: solo las salidas generan orden de pago en Pagos
@@ -12256,7 +12290,7 @@ async function cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalA
           modificado_por: creadoPorId, modificado_por_nombre: creadoPorNombre, modificado_fecha: new Date().toISOString()
         }).eq("id", salida.ordenId).select().single();
         if(upd.error){
-          showToast("No se pudo marcar como pagada la orden "+salida.ordenId+": "+upd.error.message+". El cierre se canceló"+(nuevasOrdenes.length||ordenesPagadas.length?" (revisá en Pagos las órdenes ya procesadas)":"")+".", "warn");
+          cmAlerta("El cierre no se completó", "No se pudo marcar como pagada la orden "+salida.ordenId+": "+upd.error.message+". El cierre se canceló"+(nuevasOrdenes.length||ordenesPagadas.length?" (revisá en Pagos las órdenes ya procesadas)":"")+".");
           return;
         }
         ordenesPagadas.push(mapOrdenRow(upd.data));
@@ -12273,13 +12307,13 @@ async function cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalA
       };
       const res = await sb.from("cm_ordenes").insert(payload).select().single();
       if(res.error){
-        showToast("No se pudo crear la orden de pago de '"+salida.nro+"': "+res.error.message+". El cierre se canceló, no se perdió nada, intentá de nuevo.", "warn");
+        cmAlerta("El cierre no se completó", "No se pudo crear la orden de pago de '"+salida.nro+"': "+res.error.message+". El cierre se canceló, no se perdió nada, intentá de nuevo.");
         return;
       }
       nuevasOrdenes.push(mapOrdenRow(res.data));
     }
   }catch(e){
-    showToast("Ocurrió un error creando las órdenes de pago. El cierre se canceló, intentá de nuevo.", "warn");
+    cmAlerta("El cierre no se completó", "Ocurrió un error creando las órdenes de pago. El cierre se canceló, intentá de nuevo.");
     return;
   }
 
@@ -12333,7 +12367,11 @@ async function cmEjecutarCierre(saldoInicial, totalRetiros, totalSalidas, totalA
   cmState.yaImputadosAntesCount = 0;
   cmState.diffs = []; cmState.otrosEgresos = [];
 
-  cmSaveState();
+  // el estado se guarda verificado (con reintentos): si falla, aviso bloqueante y no se limpia la pantalla
+  if(!(await cmGuardarVerificado())){
+    await cmAlerta("Atención: el cierre no quedó guardado", "Las órdenes de pago ya se registraron, pero el cierre de Caja Mayor no se pudo guardar en el sistema (conexión o sesión).\n\nNo cierres la página: revisá la conexión y tocá Aceptar para reintentar.");
+    while(!(await cmGuardarVerificado())){ if(!(await cmDialogo({ titulo:"Sigue sin guardarse", texto:"Todavía no se pudo guardar el cierre. ¿Reintentar?", ok:"Reintentar" }))) break; }
+  }
   renderCMZone();
   document.getElementById("cmDesde").value = "";
   document.getElementById("cmHasta").value = "";
@@ -12383,9 +12421,76 @@ async function cmSaveState(){
       actualizado_por: (typeof currentPerfil!=="undefined" && currentPerfil) ? currentPerfil.id : null,
       updated_at: new Date().toISOString()
     });
-    if(error) showToast("No se pudo guardar el estado de Caja Mayor: "+error.message, "warn");
-  }catch(e){ showToast("No se pudo guardar el estado de Caja Mayor (revisá la conexión)", "warn"); }
+    if(error){ showToast("No se pudo guardar el estado de Caja Mayor: "+error.message, "warn"); return false; }
+    cmRenderAvisoCurso();
+    return true;
+  }catch(e){ showToast("No se pudo guardar el estado de Caja Mayor (revisá la conexión)", "warn"); return false; }
 }
+/* ---------- 10/12/2026 — cierre a prueba de cortes ----------
+   · antes de cerrar se verifica sesión y conexión; los errores del cierre son avisos que hay que aceptar (no toasts)
+   · el estado se guarda verificado, con reintentos
+   · fecha del cierre elegible (entre el último cierre y hoy)
+   · aviso en pantalla y al cerrar/recargar la página mientras haya un cierre en curso sin confirmar */
+function cmCierreEnCurso(){ return !!(cmState.cerrando || cmState.imputados.length || cmState.salidas.length || cmState.ajustes.length || cmState.retirosOficina.length); }
+function cmRenderAvisoCurso(){
+  const el = document.getElementById("cmAvisoCurso"); if(!el) return;
+  if(!cmCierreEnCurso()){ el.classList.add("hidden"); el.innerHTML = ""; return; }
+  const p = [];
+  if(cmState.imputados.length) p.push(cmState.imputados.length+" retiro"+(cmState.imputados.length===1?"":"s")+" imputado"+(cmState.imputados.length===1?"":"s"));
+  if(cmState.salidas.length) p.push(cmState.salidas.length+" salida"+(cmState.salidas.length===1?"":"s"));
+  if(cmState.ajustes.length) p.push(cmState.ajustes.length+" ajuste"+(cmState.ajustes.length===1?"":"s"));
+  if(cmState.retirosOficina.length) p.push(cmState.retirosOficina.length+" retiro"+(cmState.retirosOficina.length===1?"":"s")+" a oficina");
+  el.innerHTML = `<b>Cierre en curso sin confirmar</b> · ${p.join(" · ")}. Lo cargado queda guardado, pero la caja no está cerrada hasta que toques <b>Confirmar cierre</b> y aparezca “Caja Mayor cerrada correctamente”.`;
+  el.classList.remove("hidden");
+}
+window.addEventListener("beforeunload", e=>{
+  if(typeof cmState==="undefined" || !cmCierreEnCurso()) return;
+  e.preventDefault(); e.returnValue = "Hay un cierre de Caja Mayor sin confirmar."; return e.returnValue;
+});
+async function cmVerificarConexion(){
+  try{
+    let { data } = await sb.auth.getSession();
+    let ses = data && data.session;
+    if(!ses || (ses.expires_at && ses.expires_at*1000 < Date.now()+60000)){
+      const r = await sb.auth.refreshSession(); ses = r && r.data && r.data.session;
+    }
+    if(!ses){ await cmAlerta("Tu sesión venció", "Para cerrar la caja tenés que volver a iniciar sesión. Lo que cargaste queda guardado: recargá la página, ingresá y volvé a confirmar el cierre."); return false; }
+    const t = await sb.from("cm_caja_mayor_estado").select("id").eq("id",1).maybeSingle();
+    if(t.error){ await cmAlerta("Sin conexión con el sistema", "No se pudo conectar con la base ("+t.error.message+"). Revisá internet y volvé a intentar: no se modificó nada."); return false; }
+    return true;
+  }catch(e){ await cmAlerta("Sin conexión con el sistema", "No se pudo verificar la conexión. Revisá internet y volvé a intentar: no se modificó nada."); return false; }
+}
+async function cmGuardarVerificado(){
+  for(let i=0;i<3;i++){
+    if(await cmSaveState()){
+      const { data, error } = await sb.from("cm_caja_mayor_estado").select("estado->>ultimoCierreFecha").eq("id",1).maybeSingle();
+      if(!error && data && data.ultimoCierreFecha===cmState.ultimoCierreFecha) return true;
+    }
+    await new Promise(r=>setTimeout(r, 1500*(i+1)));
+  }
+  return false;
+}
+function cmAlerta(titulo, texto){ return cmDialogo({ titulo, texto, ok:"Aceptar", sinCancelar:true }); }
+function cmDialogo(o){
+  return new Promise(res=>{
+    const ov = document.createElement("div"); ov.className = "cm-dlg-ov";
+    const max = todayISO(), min = cmState.ultimoCierreFecha || "";
+    ov.innerHTML = `<div class="cm-dlg" role="dialog" aria-modal="true"><h3>${escHtmlCM(o.titulo||"")}</h3><div class="tx">${escHtmlCM(o.texto||"")}</div>
+      ${o.fecha?`<label class="fe">Fecha del cierre <input type="date" value="${max}" max="${max}" ${min?`min="${min}"`:""}><small>Por defecto hoy. Si cerraste otro día y no se llegó a guardar, elegí ese día.</small></label>`:""}
+      <div class="bt">${o.sinCancelar?"":`<button type="button" class="c">Cancelar</button>`}<button type="button" class="k">${escHtmlCM(o.ok||"Aceptar")}</button></div></div>`;
+    document.body.appendChild(ov);
+    const fin = v=>{ ov.remove(); res(v); };
+    const c = ov.querySelector(".c"); if(c) c.onclick = ()=>fin(null);
+    ov.querySelector(".k").onclick = ()=>{
+      if(o.fecha){ const v = ov.querySelector("input").value;
+        if(!v || v>max || (min && v<min)){ ov.querySelector("small").textContent = "Elegí una fecha entre "+(min?isoToDMY(min):"el último cierre")+" y hoy."; ov.querySelector("small").style.color = "#B42318"; return; }
+        return fin({ fecha:v }); }
+      fin(o.sinCancelar ? true : { ok:true });
+    };
+    setTimeout(()=>ov.querySelector(".k").focus(), 30);
+  });
+}
+function escHtmlCM(t){ return String(t).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 async function cmLoadState(){
   try{
     const { data, error } = await sb.from("cm_caja_mayor_estado").select("*").eq("id",1).maybeSingle();
@@ -12414,6 +12519,7 @@ async function cmLoadState(){
     cmState.ultimoCierreFecha = raw.ultimoCierreFecha || null;
     cmState.ultimoCierreMonto = (raw.ultimoCierreMonto===undefined) ? null : raw.ultimoCierreMonto;
     cmState.historialCierres = (raw.historialCierres||[]).map(c=>({...c, retirosImputados:(c.retirosImputados||[]).map(cmDeserializeRetiro)}));
+    cmRenderAvisoCurso();
   }catch(e){ showToast("No se pudo cargar el estado de Caja Mayor (revisá la conexión)", "warn"); }
 }
 function cmRenderUltimoCierre(){

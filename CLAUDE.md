@@ -83,6 +83,8 @@ Se actualiza en cada pull request. Dejar solo los últimos 15 cambios.
 ### Últimos cambios
 | Fecha | Módulo | Sitio | Qué cambió |
 |---|---|---|---|
+| 28/12/2026 | Caja Mayor | CM | Cierre a prueba de cortes y con fecha elegible, igual que LF; solo ofrece órdenes de "Efectivo - Caja Mayor" |
+| 28/12/2026 | Historial (Actividad) | CM | Al eliminar una orden queda qué se eliminó; el filtro por usuario busca en todo el historial |
 | 28/12/2026 | Compras (configuración) | CM | Categorías, rubros, proveedores e insumos en orden de creación, igual que LF |
 | 28/12/2026 | Guía del repositorio | Ambos | Se sumó este archivo (`CLAUDE.md`) |
 | 28/12/2026 | Inicio de sesión | LF y `home.html` | Se quitaron el usuario y la clave de ejemplo |
