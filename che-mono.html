@@ -8195,6 +8195,15 @@ function cfgNewF(){ return { text:"", sel:new Set() }; }
 function cfgEsc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function cfgNorm(s){ return String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/\s+/g," ").trim(); }
 function cfgCmp(a,b){ return String(a||"").localeCompare(String(b||""), "es", { sensitivity:"base", numeric:true }); }
+// Ordena categorías/rubros/proveedores/insumos (objetos de cfgData, con _ord = orden de creación)
+// por ese orden en vez de alfabético — pedido de Pancho, 27/10/2026. Si a alguno le falta _ord
+// (dato viejo en caché, o un objeto armado a mano sin pasar por cfgLoadAll), se lo manda al final
+// y se desempata alfabéticamente, para no romper nada en ese caso borde.
+function cfgCmpOrd(a,b){
+  const oa = (a && a._ord!=null) ? a._ord : Infinity, ob = (b && b._ord!=null) ? b._ord : Infinity;
+  if(oa!==ob) return oa-ob;
+  return cfgCmp((a||{}).nombre||(a||{}).nomenclatura, (b||{}).nombre||(b||{}).nomenclatura);
+}
 function cfgFmtNum(n){ return Number(n).toLocaleString("es-AR", { maximumFractionDigits:3 }); }
 function cfgParseNum(s){
   s = String(s==null?"":s).trim().replace(/\s/g,"");
@@ -8275,12 +8284,12 @@ function cfgCat(dom, id){ return cfgData[dom].cats.find(c=>c.id===id); }
 function cfgRub(dom, id){ return cfgData[dom].rubros.find(r=>r.id===id); }
 function cfgProv(id){ return cfgData.provs.find(p=>p.id===id); }
 function cfgIns(id){ return cfgData.items.find(i=>i.id===id); }
-function cfgRubrosDeProv(provId){ return cfgData.links.filter(l=>l.proveedor_id===provId).map(l=>cfgRub("proveedores", l.rubro_id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre)); }
-function cfgProvsDeRubro(rubId){ return cfgData.links.filter(l=>l.rubro_id===rubId).map(l=>cfgProv(l.proveedor_id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre)); }
+function cfgRubrosDeProv(provId){ return cfgData.links.filter(l=>l.proveedor_id===provId).map(l=>cfgRub("proveedores", l.rubro_id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b)); }
+function cfgProvsDeRubro(rubId){ return cfgData.links.filter(l=>l.rubro_id===rubId).map(l=>cfgProv(l.proveedor_id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b)); }
 function cfgPresDeIns(insId){ return cfgData.pres.filter(p=>p.insumo_id===insId).sort((a,b)=>(a.orden-b.orden)); }
 function cfgInsumosDeProv(provId){
   const ids = new Set(cfgData.pres.filter(p=>p.proveedor_id===provId).map(p=>p.insumo_id));
-  return cfgData.items.filter(i=>ids.has(i.id)).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  return cfgData.items.filter(i=>ids.has(i.id)).sort((a,b)=>cfgCmpOrd(a,b));
 }
 function cfgMermaOf(ins){ return ins ? (Number(ins.factor_merma)||0) : 0; }
 function cfgMermaTxt(ins){ return cfgFmtNum(cfgMermaOf(ins))+"%"; }
@@ -8304,21 +8313,22 @@ function cfgExists(list, nombre, exceptId){ const n = cfgNorm(nombre); return li
 /* ---------- carga de datos (Supabase) ---------- */
 async function cfgLoadAll(){
   const res = await Promise.all([
-    sb.from("cm_conceptos").select("id,nombre"),
-    sb.from("cm_rubros").select("id,nombre,concepto_id"),
-    sb.from("cm_proveedores").select("id,nombre,plazo_pago_dias,entregas,tipo_gasto,mes_imputacion,contacto_nombre,telefono,email,medio_compra_id"),
+    sb.from("cm_conceptos").select("id,nombre").order("created_at").order("nombre"),
+    sb.from("cm_rubros").select("id,nombre,concepto_id").order("created_at").order("nombre"),
+    sb.from("cm_proveedores").select("id,nombre,plazo_pago_dias,entregas,tipo_gasto,mes_imputacion,contacto_nombre,telefono,email,medio_compra_id").order("created_at").order("nombre"),
     sb.from("cm_proveedor_rubros").select("proveedor_id,rubro_id"),
-    sb.from("cm_insumos").select("id,nombre,rubro_id,notas,factor_merma,costo_manual,usar_costo_manual,unidad"),
+    sb.from("cm_insumos").select("id,nombre,rubro_id,notas,factor_merma,costo_manual,usar_costo_manual,unidad").order("created_at").order("nombre"),
     sb.from("cm_insumo_presentaciones").select("id,insumo_id,proveedor_id,bulto,cantidad,unidad,orden,conversion")
   ]);
   const err = res.find(r=>r.error);
   if(err){ console.warn("Config compras:", err.error); showToast("No se pudieron cargar los datos de Compras", "warn"); return false; }
-  cfgData.proveedores.cats   = (res[0].data||[]).map(c=>({ id:c.id, nombre:c.nombre }));
-  cfgData.proveedores.rubros = (res[1].data||[]).map(r=>({ id:r.id, nombre:r.nombre, catId:r.concepto_id }));
-  cfgData.provs  = res[2].data||[];
+  // _ord: orden de creación (ORDER BY created_at; a igual momento, por nombre), igual que en La Fortaleza. Lo usa cfgCmpOrd().
+  cfgData.proveedores.cats   = (res[0].data||[]).map((c,i)=>({ id:c.id, nombre:c.nombre, _ord:i }));
+  cfgData.proveedores.rubros = (res[1].data||[]).map((r,i)=>({ id:r.id, nombre:r.nombre, catId:r.concepto_id, _ord:i }));
+  cfgData.provs  = (res[2].data||[]).map((p,i)=>Object.assign({}, p, { _ord:i }));
   cfgData.links  = res[3].data||[];
   cfgData.insumos = cfgData.proveedores;
-  cfgData.items  = (res[4].data||[]).map(i=>Object.assign({}, i, { factor_merma:Number(i.factor_merma)||0 }));
+  cfgData.items  = (res[4].data||[]).map((i,idx)=>Object.assign({}, i, { factor_merma:Number(i.factor_merma)||0, _ord:idx }));
   cfgData.pres   = (res[5].data||[]).map(p=>Object.assign({}, p, { cantidad:Number(p.cantidad) }));
   // categorías nuevas (creadas por otro usuario) entran contraídas
   const ids = cfgData.proveedores.cats.map(c=>c.id);
@@ -8340,9 +8350,9 @@ async function cfgReload(){
 /* ---------- filas planas (para filtros) ---------- */
 function cfgBuildRows(dom){
   const rows = [], D = cfgData[dom];
-  const cats = D.cats.slice().sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const cats = D.cats.slice().sort((a,b)=>cfgCmpOrd(a,b));
   cats.forEach(c=>{
-    let rubs = D.rubros.filter(r=>r.catId===c.id).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+    let rubs = D.rubros.filter(r=>r.catId===c.id).sort((a,b)=>cfgCmpOrd(a,b));
     if(dom==="insumos"){ rubs = rubs.filter(r=>cfgData.items.some(i=>i.rubro_id===r.id)); if(!rubs.length) return; }
     if(!rubs.length){ rows.push({ catId:c.id, cat:c.nombre, rubroId:null, rubro:null, leafId:null, leaf:null, provs:[] }); return; }
     rubs.forEach(r=>{
@@ -8351,7 +8361,7 @@ function cfgBuildRows(dom){
         if(!ps.length){ rows.push({ catId:c.id, cat:c.nombre, rubroId:r.id, rubro:r.nombre, leafId:null, leaf:null, provs:[] }); return; }
         ps.forEach(p=>rows.push({ catId:c.id, cat:c.nombre, rubroId:r.id, rubro:r.nombre, leafId:p.id, leaf:p.nombre, provs:[p.nombre], extra:"" }));
       } else {
-        const ins = cfgData.items.filter(i=>i.rubro_id===r.id).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+        const ins = cfgData.items.filter(i=>i.rubro_id===r.id).sort((a,b)=>cfgCmpOrd(a,b));
         if(!ins.length){ rows.push({ catId:c.id, cat:c.nombre, rubroId:r.id, rubro:r.nombre, leafId:null, leaf:null, provs:[] }); return; }
         ins.forEach(i=>{
           const provNames = [...new Set(cfgPresDeIns(i.id).map(p=>(cfgProv(p.proveedor_id)||{}).nombre).filter(Boolean))];
@@ -8656,7 +8666,7 @@ function cfgTableHtml(dom, rows){
         ${isProv ? cfgActs([cfgBtn("plus","Agregar rubro en esta categoría",`cfgOpenRubroForm('${dom}',null,'${g.catId}')`), cfgBtn("edit","Editar categoría",`cfgOpenCatForm('${dom}','${g.catId}')`), cfgBtn("del","Eliminar categoría",`cfgDeleteCat('${dom}','${g.catId}')`)]) : ""}
       </div></td>`;
     if(collapsed){
-      html += `<tr class="cat-end">${catCell}<td colspan="${nCols-1}" class="grp-end"><div class="cfg-collapsed-sum" onclick="cfgToggleGroup('${dom}','${g.catId}')"><span class="rubs">${cfgEsc(totRub.slice().sort((a,b)=>cfgCmp(a.nombre,b.nombre)).map(r=>r.nombre).join(" · ")) || "Sin rubros"}</span><span class="open">Ver ${CFG_IC.chev}</span></div></td></tr>`;
+      html += `<tr class="cat-end">${catCell}<td colspan="${nCols-1}" class="grp-end"><div class="cfg-collapsed-sum" onclick="cfgToggleGroup('${dom}','${g.catId}')"><span class="rubs">${cfgEsc(totRub.slice().sort((a,b)=>cfgCmpOrd(a,b)).map(r=>r.nombre).join(" · ")) || "Sin rubros"}</span><span class="open">Ver ${CFG_IC.chev}</span></div></td></tr>`;
       return;
     }
     let firstInCat = true;
@@ -8705,7 +8715,7 @@ function cfgTableHtml(dom, rows){
             return;
           }
           // proveedor: una celda por proveedor (rowspan = sus formas de pedido)
-          const sorted = pres.slice().sort((a,b)=>cfgCmp((cfgProv(a.proveedor_id)||{}).nombre,(cfgProv(b.proveedor_id)||{}).nombre) || a.orden-b.orden);
+          const sorted = pres.slice().sort((a,b)=>cfgCmpOrd(cfgProv(a.proveedor_id),cfgProv(b.proveedor_id)) || a.orden-b.orden);
           sorted.forEach((p, pi)=>{
             const lastSub = pi===sorted.length-1, subEnd = lastRow && lastSub ? "grp-end" : (lastSub ? "" : "c-sub");
             if(pi>0) html += `<tr${lastRow && lastSub ? ' class="cat-end"' : ""}>`;
@@ -8773,7 +8783,7 @@ function cfgPresPillsHtml(insId, hq){
 function cfgRubrosListHtml(dom, rows){
   const st = cfgState[dom], q = st.search, isProv = dom==="proveedores";
   const ids = [...new Set(rows.filter(r=>r.rubroId).map(r=>r.rubroId))];
-  const rubs = ids.map(id=>cfgRub(dom,id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const rubs = ids.map(id=>cfgRub(dom,id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b));
   let html = `<table class="cfg-table cfg-list"><colgroup><col style="width:34%"><col style="width:30%"><col style="width:${isProv?"18%":"14%"}"><col style="width:${isProv?"18%":"22%"}"></colgroup>
     <thead><tr><th><div class="cfg-th"><span class="lvl-dot l2">2</span>Rubro</div></th><th><div class="cfg-th"><span class="lvl-dot l1">1</span>Categoría</div></th>
     <th><div class="cfg-th">${isProv?"Proveedores":"Insumos"}</div></th><th><div class="cfg-th">${isProv?"Insumos":"Proveedores vinculados"}</div></th></tr></thead><tbody>`;
@@ -8791,11 +8801,11 @@ function cfgRubrosListHtml(dom, rows){
     if(open){
       let inner = "";
       if(isProv){
-        const ps = leafIds.map(id=>cfgProv(id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+        const ps = leafIds.map(id=>cfgProv(id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b));
         inner = ps.length ? ps.map(p=>`<div class="cfg-sub-item"><span class="nm">${cfgHi(p.nombre,q)}</span><span class="cfg-sub-meta">${cfgEntregasCell(p)}${cfgPlazoTxt(p)?`<span class="cfg-plazo-chip" title="Plazo de pago">${CFG_IC.card.replace('<svg','<svg style="width:11px;height:11px;margin-right:4px"')}${cfgPlazoTxt(p)}</span>`:'<span class="cfg-dim" title="Sin plazo de pago">Sin plazo</span>'}${cfgTipoGastoChip(p)}</span>${(p.contacto_nombre||p.telefono||p.email||p.medio_compra_id) && typeof cfgContactoCell==="function" ? `<span class="cfg-sub-meta">${cfgContactoCell(p)}</span>` : ""}${cfgActs([cfgBtn("edit","Editar proveedor",`cfgOpenProvForm('${p.id}')`)])}</div>`).join("")
           : `<div class="cfg-empty-cell">Sin proveedores asignados · <a onclick="cfgOpenProvForm(null,'${r.id}')">Agregar proveedor</a></div>`;
       } else {
-        const is = leafIds.map(id=>cfgIns(id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+        const is = leafIds.map(id=>cfgIns(id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b));
         inner = is.map(i=>`<div class="cfg-sub-item"><span class="nm">${cfgHi(i.nombre,q)}</span><span class="cfg-sub-meta" style="flex-direction:column;align-items:flex-start">${cfgPresPillsHtml(i.id,q)}</span><span class="cfg-sub-meta" title="Factor de merma">${cfgMermaChip(i)}</span>${cfgActs([cfgBtn("edit","Editar insumo",`cfgOpenInsumoForm('${i.id}')`)])}</div>`).join("");
       }
       html += `<tr class="cfg-lsub"><td colspan="4"><div class="cfg-sub">${inner}</div></td></tr>`;
@@ -8808,7 +8818,7 @@ function cfgHojasListHtml(dom, rows){
   const st = cfgState[dom], q = st.search, isProv = dom==="proveedores";
   const byLeaf = new Map();
   rows.filter(r=>r.leafId).forEach(r=>{ if(!byLeaf.has(r.leafId)) byLeaf.set(r.leafId, []); byLeaf.get(r.leafId).push(r); });
-  const leaves = [...byLeaf.keys()].map(id=>isProv?cfgProv(id):cfgIns(id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const leaves = [...byLeaf.keys()].map(id=>isProv?cfgProv(id):cfgIns(id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b));
   if(!leaves.length) return `<div class="cfg-nores"><strong>No hay ${isProv?"proveedores":"insumos"} para mostrar</strong></div>`;
   const cr = x => { // categoría / rubro (todas las del proveedor, no solo las filtradas)
     const rs = isProv ? cfgRubrosDeProv(x.id) : [cfgRub(dom, x.rubro_id)].filter(Boolean);
@@ -8826,7 +8836,7 @@ function cfgHojasListHtml(dom, rows){
     html = `<table class="cfg-table cfg-list"><colgroup><col style="width:22%"><col style="width:20%"><col style="width:14%"><col style="width:14%"><col style="width:15%"><col style="width:15%"></colgroup>
       <thead><tr><th><div class="cfg-th"><span class="lvl-dot l3">3</span>Insumo</div></th><th><div class="cfg-th"><span class="lvl-dot l4">4</span>Proveedor</div></th><th><div class="cfg-th"><span class="lvl-dot l1">1</span>Categoría</div></th><th><div class="cfg-th"><span class="lvl-dot l2">2</span>Rubro</div></th><th><div class="cfg-th">Cantidad / Unidad</div></th><th><div class="cfg-th">Factor de merma</div></th></tr></thead><tbody>`;
     leaves.forEach(i=>{ const x = cr(i);
-      const pres = cfgPresDeIns(i.id).slice().sort((a,b)=>cfgCmp((cfgProv(a.proveedor_id)||{}).nombre,(cfgProv(b.proveedor_id)||{}).nombre) || a.orden-b.orden);
+      const pres = cfgPresDeIns(i.id).slice().sort((a,b)=>cfgCmpOrd(cfgProv(a.proveedor_id),cfgProv(b.proveedor_id)) || a.orden-b.orden);
       const provs = pres.length ? pres.map((p,k)=>`<div>${k>0 && pres[k-1].proveedor_id===p.proveedor_id ? '<span class="cfg-dim">″</span>' : cfgHi((cfgProv(p.proveedor_id)||{}).nombre||"(proveedor eliminado)",q)}</div>`).join("") : '<span class="cfg-noprov">Sin proveedor definido</span>';
       const cants = pres.length ? pres.map(p=>`<div>${cfgEsc(cfgPresLabel(p))}${cfgPresConvTag(p)}</div>`).join("") : '<span class="cfg-dim">—</span>';
       html += `<tr class="cfg-lrow flat"><td><div class="cfg-cell"><div class="txt"><div class="nm">${cfgHi(i.nombre,q)}</div></div>${cfgActs([cfgBtn("edit","Editar insumo",`cfgOpenInsumoForm('${i.id}')`), cfgBtn("del","Eliminar insumo",`cfgDeleteInsumo('${i.id}')`)])}</div></td>
@@ -8842,7 +8852,7 @@ function cfgHojasListHtml(dom, rows){
 function cfgExportExcel(dom){
   if(typeof XLSX==="undefined"){ showToast("No se pudo cargar el generador de Excel. Revisá la conexión.", "warn"); return; }
   const D = cfgData[dom], out = [];
-  const rubs = D.rubros.slice().sort((a,b)=>cfgCmp((cfgCat(dom,a.catId)||{}).nombre,(cfgCat(dom,b.catId)||{}).nombre) || cfgCmp(a.nombre,b.nombre));
+  const rubs = D.rubros.slice().sort((a,b)=>cfgCmpOrd(cfgCat(dom,a.catId),cfgCat(dom,b.catId)) || cfgCmpOrd(a,b));
   let cols;
   if(dom==="proveedores"){
     cols = ["Categoría","Rubro","Proveedor","Días de entrega","Días de pedido","Plazo de pago (días)","Tipo de gasto","Contacto","Teléfono","Email","Medio de compra"];
@@ -8855,8 +8865,8 @@ function cfgExportExcel(dom){
     cols = ["Categoría","Rubro","Insumo","Unidad de receta","Proveedor","Cantidad","Unidad de pedido","Equivalencia (1 unidad de pedido =)","Factor de merma","Notas"];
     rubs.forEach(r=>{
       const cat = (cfgCat(dom,r.catId)||{}).nombre||"";
-      cfgData.items.filter(i=>i.rubro_id===r.id).sort((a,b)=>cfgCmp(a.nombre,b.nombre)).forEach(i=>{
-        const pres = cfgPresDeIns(i.id).slice().sort((a,b)=>cfgCmp((cfgProv(a.proveedor_id)||{}).nombre,(cfgProv(b.proveedor_id)||{}).nombre) || a.orden-b.orden);
+      cfgData.items.filter(i=>i.rubro_id===r.id).sort((a,b)=>cfgCmpOrd(a,b)).forEach(i=>{
+        const pres = cfgPresDeIns(i.id).slice().sort((a,b)=>cfgCmpOrd(cfgProv(a.proveedor_id),cfgProv(b.proveedor_id)) || a.orden-b.orden);
         const ur = cfgInsUnidad(i.id);
         if(!pres.length) out.push([cat, r.nombre, i.nombre, cfgUnLabel(ur), "Sin proveedor definido", "", "", "", cfgMermaTxt(i), i.notas||""]);
         pres.forEach(p=>out.push([cat, r.nombre, i.nombre, cfgUnLabel(ur), (cfgProv(p.proveedor_id)||{}).nombre||"", Number(p.cantidad), cfgUnLabel(p.unidad), (ur && p.unidad!==ur) ? (Number(p.conversion)>0 ? `${cfgFmtNum(p.conversion)} ${cfgUnLabel(ur)}` : "FALTA") : "", cfgMermaTxt(i), i.notas||""]));
@@ -9148,7 +9158,7 @@ function cfgOpenRubroForm(dom, id, presetCatId){
     return;
   }
   const catSel = r ? r.catId : (presetCatId || "");
-  const cats = D.cats.slice().sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const cats = D.cats.slice().sort((a,b)=>cfgCmpOrd(a,b));
   const n = r ? (dom==="proveedores" ? cfgData.links.filter(l=>l.rubro_id===r.id).length : cfgData.items.filter(i=>i.rubro_id===r.id).length) : 0;
   const catName = catSel ? (cfgCat(dom,catSel)||{}).nombre : null;
   cfgOpenPanel({
@@ -9288,12 +9298,12 @@ function cfgMsRender(){
   if(!cfgPS || !cfgPS.msSel) return;
   const sel = cfgPS.msSel, q = cfgNorm((document.getElementById("cfgMsQ")||{}).value);
   const D = cfgData.proveedores;
-  document.getElementById("cfgMsSel").innerHTML = [...sel].map(id=>cfgRub("proveedores",id)).filter(Boolean).sort((a,b)=>cfgCmp(a.nombre,b.nombre))
+  document.getElementById("cfgMsSel").innerHTML = [...sel].map(id=>cfgRub("proveedores",id)).filter(Boolean).sort((a,b)=>cfgCmpOrd(a,b))
     .map(r=>`<span class="cfg-ms-tag">${cfgEsc(r.nombre)} <small>${cfgEsc((cfgCat("proveedores",r.catId)||{}).nombre||"")}</small><button onclick="cfgMsToggle('${r.id}')" title="Quitar">${CFG_IC.x}</button></span>`).join("");
   let html = "";
-  D.cats.slice().sort((a,b)=>cfgCmp(a.nombre,b.nombre)).forEach(c=>{
+  D.cats.slice().sort((a,b)=>cfgCmpOrd(a,b)).forEach(c=>{
     const catHit = q && cfgNorm(c.nombre).includes(q);
-    const rs = D.rubros.filter(r=>r.catId===c.id && (!q || catHit || cfgNorm(r.nombre).includes(q))).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+    const rs = D.rubros.filter(r=>r.catId===c.id && (!q || catHit || cfgNorm(r.nombre).includes(q))).sort((a,b)=>cfgCmpOrd(a,b));
     if(!rs.length) return;
     html += `<div class="cfg-ms-grp">${cfgHi(c.nombre, q)}</div>` + rs.map(r=>`<div class="cfg-ms-opt${sel.has(r.id)?" on":""}" onclick="cfgMsToggle('${r.id}')"><span class="ck">${CFG_IC.check}</span><span>${cfgHi(r.nombre, q)}</span></div>`).join("");
   });
@@ -9407,7 +9417,7 @@ function cfgInsToggleSinProv(on, selRubro, keepOutside){
   const host = document.getElementById("cfgClasif");
   if(on){
     const D = cfgData.proveedores;
-    const cats = D.cats.filter(c=>D.rubros.some(r=>r.catId===c.id)).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+    const cats = D.cats.filter(c=>D.rubros.some(r=>r.catId===c.id)).sort((a,b)=>cfgCmpOrd(a,b));
     const catSel = prevRub ? (cfgRub("proveedores", prevRub)||{}).catId : "";
     host.innerHTML = `<div class="field" id="cfgFldCat"><label>Categoría</label><select id="cfgFCat" onchange="cfgInsFillManual('')">${catSel?"":'<option value="">Elegí…</option>'}${cats.map(c=>`<option value="${c.id}"${c.id===catSel?" selected":""}>${cfgEsc(c.nombre)}</option>`).join("")}</select></div>
       <div class="field" id="cfgFldRub"><label>Rubro</label><select id="cfgFRub" onchange="cfgInsOnRub()"></select></div>`;
@@ -9421,7 +9431,7 @@ function cfgInsToggleSinProv(on, selRubro, keepOutside){
 }
 function cfgInsFillManual(selId){
   const catId = document.getElementById("cfgFCat").value, sel = document.getElementById("cfgFRub");
-  const rs = cfgData.proveedores.rubros.filter(r=>r.catId===catId).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const rs = cfgData.proveedores.rubros.filter(r=>r.catId===catId).sort((a,b)=>cfgCmpOrd(a,b));
   if(!catId){ sel.innerHTML = '<option value="">Elegí la categoría primero</option>'; sel.disabled = true; }
   else { sel.disabled = false; sel.innerHTML = ((selId && rs.some(r=>r.id===selId)) ? "" : '<option value="">Elegí…</option>') + rs.map(r=>`<option value="${r.id}"${r.id===selId?" selected":""}>${cfgEsc(r.nombre)}</option>`).join(""); }
   document.getElementById("cfgFldCat").classList.remove("error");
@@ -9549,7 +9559,7 @@ function cfgComboOpts(inp){
   const q = (cur && inp.value===cur.nombre) ? "" : cfgNorm(inp.value);
   const rubSel = (document.getElementById("cfgFRub")||{}).value;
   const delRubro = new Set(rubSel ? cfgData.links.filter(l=>l.rubro_id===rubSel).map(l=>l.proveedor_id) : []);
-  return cfgData.provs.slice().sort((a,b)=>(delRubro.has(b.id)-delRubro.has(a.id)) || cfgCmp(a.nombre,b.nombre)).map(p=>({ p, rubs:cfgRubrosDeProv(p.id).map(r=>r.nombre).join(", "), used:usados.has(p.id), top:delRubro.has(p.id) }))
+  return cfgData.provs.slice().sort((a,b)=>(delRubro.has(b.id)-delRubro.has(a.id)) || cfgCmpOrd(a,b)).map(p=>({ p, rubs:cfgRubrosDeProv(p.id).map(r=>r.nombre).join(", "), used:usados.has(p.id), top:delRubro.has(p.id) }))
     .filter(o=>!q || cfgNorm(o.p.nombre).includes(q) || cfgNorm(o.rubs).includes(q));
 }
 function cfgComboOpen(inp){
@@ -9700,7 +9710,7 @@ async function cfgDel(table, match, what){
 /* ===== Eliminar categoría ===== */
 function cfgDeleteCat(dom, id){
   const c = cfgCat(dom, id); if(!c) return;
-  const rubs = cfgData[dom].rubros.filter(r=>r.catId===id).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+  const rubs = cfgData[dom].rubros.filter(r=>r.catId===id).sort((a,b)=>cfgCmpOrd(a,b));
   if(rubs.length){
     cfgModal({ icon:"info", title:"No se puede eliminar todavía",
       body:`<p>La categoría <b>“${cfgEsc(c.nombre)}”</b> tiene <b>${rubs.length}</b> ${rubs.length===1?"rubro":"rubros"}. Para eliminarla, primero eliminá sus rubros o movelos a otra categoría (editando cada rubro).</p>${cfgLi(rubs.map(r=>r.nombre))}` });
@@ -9719,7 +9729,7 @@ function cfgDeleteRubro(dom, id){
   const r = cfgRub(dom, id); if(!r) return;
   const catN = (cfgCat(dom, r.catId)||{}).nombre;
   {
-    const ins = cfgData.items.filter(i=>i.rubro_id===id).sort((a,b)=>cfgCmp(a.nombre,b.nombre));
+    const ins = cfgData.items.filter(i=>i.rubro_id===id).sort((a,b)=>cfgCmpOrd(a,b));
     if(ins.length){
       cfgModal({ icon:"info", title:"No se puede eliminar todavía", body:`<p>El rubro <b>“${cfgEsc(r.nombre)}”</b> tiene <b>${ins.length}</b> ${ins.length===1?"insumo":"insumos"}. Movelos a otro rubro (editando cada insumo) o eliminalos primero.</p>${cfgLi(ins.map(i=>i.nombre))}` });
       return;
@@ -18082,7 +18092,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
       var host = document.getElementById("cfgClasif");
       if(host && !document.getElementById("cfgFCat")){
         var D = cfgData.proveedores;
-        var cats = D.cats.filter(function(c){ return D.rubros.some(function(r){ return r.catId===c.id; }); }).sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); });
+        var cats = D.cats.filter(function(c){ return D.rubros.some(function(r){ return r.catId===c.id; }); }).sort(function(a,b){ return cfgCmpOrd(a,b); });
         var catSel = prevRub ? (cfgRub("proveedores", prevRub)||{}).catId : "";
         host.innerHTML = '<div class="field" id="cfgFldCat"><label>Categoría</label><select id="cfgFCat" onchange="cfgInsFillManual(\'\')">'+(catSel?"":'<option value="">Elegí…</option>')+cats.map(function(c){ return '<option value="'+c.id+'"'+(c.id===catSel?" selected":"")+'>'+cfgEsc(c.nombre)+'</option>'; }).join("")+'</select></div>'
           + '<div class="field" id="cfgFldRub"><label>Rubro</label><select id="cfgFRub" onchange="cfgInsOnRub()"></select></div>';
@@ -18141,7 +18151,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
     function hermanos(ins){ return cfgData.items.filter(function(i){ return i.id!==ins.id && nrm(i.nomenclatura)===nrm(ins.nomenclatura); }); }
     window.cfgInsLfCat = function(){
       var cat = document.getElementById("cfgFInsCat").value, sel = document.getElementById("cfgFInsRubro"), cur = sel.value;
-      var rs = cfgData.proveedores.rubros.filter(function(r){ return r.catId===cat; }).sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); });
+      var rs = cfgData.proveedores.rubros.filter(function(r){ return r.catId===cat; }).sort(function(a,b){ return cfgCmpOrd(a,b); });
       sel.disabled = !cat;
       sel.innerHTML = !cat ? '<option value="">Elegí la categoría primero</option>' : ((rs.some(function(r){ return r.id===cur; }) ? "" : '<option value="">Elegí…</option>') + rs.map(function(r){ return '<option value="'+r.id+'"'+(r.id===cur?" selected":"")+'>'+cfgEsc(r.nombre)+'</option>'; }).join(""));
       cfgInsLfRub();
@@ -18150,7 +18160,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
       cfgHideErr(); ["cfgFldInsCat","cfgFldInsRubro"].forEach(function(i){ var e = document.getElementById(i); if(e) e.classList.remove("error"); });
       var rub = document.getElementById("cfgFInsRubro").value, ps = document.getElementById("cfgFInsProv"), cur = ps.value;
       var del = rub ? cfgProvsDeRubro(rub) : [], ids = del.map(function(p){ return p.id; });
-      var otros = cfgData.provs.filter(function(p){ return ids.indexOf(p.id)<0; }).sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); });
+      var otros = cfgData.provs.filter(function(p){ return ids.indexOf(p.id)<0; }).sort(function(a,b){ return cfgCmpOrd(a,b); });
       var opt = function(p){ return '<option value="'+p.id+'"'+(p.id===cur?" selected":"")+'>'+cfgEsc(p.nombre)+'</option>'; };
       ps.innerHTML = (cur ? "" : '<option value="">Elegí un proveedor…</option>') + (del.length ? '<optgroup label="Ya trabajan en este rubro">'+del.map(opt).join("")+'</optgroup><optgroup label="Otros proveedores">'+otros.map(opt).join("")+'</optgroup>' : otros.map(opt).join(""));
       var h = document.getElementById("cfgFInsProvHint");
@@ -18168,7 +18178,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
       var rubSel = ins ? cfgInsRubroId(ins) : (presetRubroId || "");
       var catSel = rubSel ? (cfgRub("proveedores", rubSel)||{}).catId : "";
       var D = cfgData.proveedores;
-      var cats = D.cats.filter(function(c){ return D.rubros.some(function(r){ return r.catId===c.id; }); }).sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); });
+      var cats = D.cats.filter(function(c){ return D.rubros.some(function(r){ return r.catId===c.id; }); }).sort(function(a,b){ return cfgCmpOrd(a,b); });
       var conv = ins ? !!ins.necesita_conversion : false;
       var her = ins ? hermanos(ins) : [];
       cfgOpenPanel({
@@ -18620,7 +18630,7 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
       (cfgData.items||[]).forEach(function(i){
         if(!mios.has(i.id)) return;
         var otros = []; pres.forEach(function(p){ if(p.insumo_id===i.id && p.proveedor_id && p.proveedor_id!==S.provId){ var n = provNom(p.proveedor_id); if(n && otros.indexOf(n)<0) otros.push(n); } });
-        out.push({ id:i.id, nombre:i.nombre||"", orig:i.rubro_id||null, otros:otros });
+        out.push({ id:i.id, nombre:i.nombre||"", orig:i.rubro_id||null, otros:otros, _ord:i._ord });
       });
     } else {
       var items = cfgData.items || [];
@@ -18628,11 +18638,11 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
         if(i.proveedor_id!==S.provId) return;
         var k = nrm(i.nomenclatura), otros = [];
         items.forEach(function(x){ if(x.id!==i.id && x.proveedor_id!==S.provId && nrm(x.nomenclatura)===k){ var n = provNom(x.proveedor_id); if(n && otros.indexOf(n)<0) otros.push(n); } });
-        out.push({ id:i.id, nombre:i.nomenclatura||"", orig:i.rubro_id || (typeof cfgInsRubroId==="function" ? cfgInsRubroId(i) : null), otros:otros });
+        out.push({ id:i.id, nombre:i.nomenclatura||"", orig:i.rubro_id || (typeof cfgInsRubroId==="function" ? cfgInsRubroId(i) : null), otros:otros, _ord:i._ord });
       });
     }
     out.forEach(function(x){ x.rubro = S.moves.has(x.id) ? S.moves.get(x.id) : x.orig; });
-    return out.sort(function(a,b){ return cfgCmp(a.nombre, b.nombre); });
+    return out.sort(function(a,b){ return cfgCmpOrd(a,b); });
   }
   function porRubro(){
     var m = new Map();
@@ -18760,8 +18770,8 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
   }
   function opcionesDestino(){
     var D = cfgData.proveedores, h = '<option value="">Elegí el rubro de destino…</option>';
-    D.cats.slice().sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); }).forEach(function(c){
-      var rs = D.rubros.filter(function(r){ return r.catId===c.id; }).sort(function(a,b){ return cfgCmp(a.nombre,b.nombre); });
+    D.cats.slice().sort(function(a,b){ return cfgCmpOrd(a,b); }).forEach(function(c){
+      var rs = D.rubros.filter(function(r){ return r.catId===c.id; }).sort(function(a,b){ return cfgCmpOrd(a,b); });
       if(!rs.length) return;
       h += '<optgroup label="' + esc(c.nombre) + '">' + rs.map(function(r){ return '<option value="' + r.id + '"' + (M.dest===r.id ? " selected" : "") + '>' + esc(r.nombre) + '</option>'; }).join("") + '</optgroup>';
     });
@@ -18770,7 +18780,8 @@ window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, 
   function pintar(){
     var ins = insumos(), grupos = new Map();
     ins.forEach(function(x){ var k = x.rubro || ""; if(!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(x); });
-    var orden = [...grupos.keys()].sort(function(a,b){ if(a===M.foco) return -1; if(b===M.foco) return 1; return cfgCmp(catNom(a)+rubNom(a), catNom(b)+rubNom(b)); });
+    var ordK = function(id){ var r = rub(id); if(!r) return [Infinity,Infinity]; var c = cfgCat("proveedores", r.catId); return [c&&c._ord!=null?c._ord:Infinity, r._ord!=null?r._ord:Infinity]; };
+    var orden = [...grupos.keys()].sort(function(a,b){ if(a===M.foco) return -1; if(b===M.foco) return 1; var oa=ordK(a), ob=ordK(b); return (oa[0]-ob[0]) || (oa[1]-ob[1]) || cfgCmp(catNom(a)+rubNom(a), catNom(b)+rubNom(b)); });
     var movibles = ins.filter(function(x){ return M.sel.has(x.id) && x.rubro!==M.dest; });
     var listas = orden.map(function(k){
       var l = grupos.get(k), enDest = !!M.dest && k===M.dest;
