@@ -78,15 +78,20 @@ Se actualiza en cada pull request. Dejar solo los últimos 15 cambios.
 ### En curso
 | Módulo | Sitio | Qué se está haciendo | Rama |
 |---|---|---|---|
-| _completar_ | | | |
+| Nada por ahora | | | |
 
 ### Últimos cambios
 | Fecha | Módulo | Sitio | Qué cambió |
 |---|---|---|---|
+| 28/12/2026 | Guía del repositorio | Ambos | Se sumó este archivo (`CLAUDE.md`) |
+| 28/12/2026 | Inicio de sesión | LF y `home.html` | Se quitaron el usuario y la clave de ejemplo |
+| 21/12/2026 | Métricas operativas | LF | Botón "Actualizar" y reintento automático si falla la lectura de ATC |
+| 18/12/2026 | Cuenta Oficina | LF | Formato de montos y transferencias con Banco Galicia |
 | 16/12/2026 | Cuenta Oficina | LF | Módulo nuevo |
 | 11/12/2026 | Estado de resultados | LF | Lo percibido |
 | 09/12/2026 | Facturación | LF | Lo percibido |
 | 01–02/12/2026 | Mercado Pago | LF | Módulo nuevo |
 
 ### Pendientes
-- _completar con Pancho_
+- **La Fortaleza:** pasar a la carga automática de datos de ATC, después de comprobar que coincida con los Excel de fin de mes.
+- **Che Mono:** conectar Maxirest para que las ventas se carguen solas.
