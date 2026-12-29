@@ -83,6 +83,7 @@ Se actualiza en cada pull request. Dejar solo los últimos 15 cambios.
 ### Últimos cambios
 | Fecha | Módulo | Sitio | Qué cambió |
 |---|---|---|---|
+| 29/12/2026 | Comparativa de proveedores | LF y `home.html` | Se quitó el módulo (era una pantalla sin desarrollar) del menú y de los permisos. Che Mono lo conserva |
 | 29/12/2026 | Estado de resultados | LF | En "Información complementaria", "Otros gastos" muestra cada carga con fecha, detalle, observación, insumos, quién la cargó y monto |
 | 29/12/2026 | Consumo Personal y Estado de resultados | LF | Cada "Otro consumo" lleva tipo (dueños, invitación, empleado, otro). "Información complementaria" abre lo consumido en productos de venta, personal y otros gastos. Menú del día, personal y otros cuentan enteros en su fecha de carga, sin prorratear ni esperar el cómputo confirmado |
 | 28/12/2026 | Caja Mayor | CM | Cierre a prueba de cortes y con fecha elegible, igual que LF; solo ofrece órdenes de "Efectivo - Caja Mayor" |
