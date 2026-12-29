@@ -21227,16 +21227,17 @@ const CONSUMO = {
 const CONS_TIPOS = [["duenos","Dueños"],["invitacion","Invitación"],["empleado","Empleado"],["otro","Otro"]];
 const consTipo = v=>CONS_TIPOS.some(t=>t[0]===v) ? v : "otro";
 const consTipoN = v=>CONS_TIPOS.find(t=>t[0]===consTipo(v))[1];
-/* Consumo cargado en Stock por día, valorizado al costo de la fecha de cada carga (el mismo "Costo cargado" de la
-   pantalla de Consumo Personal). Lo usa el CMV por día (AR_SITE.cmv) para imputar cada carga a SU fecha. */
+/* Consumo cargado a mano en Stock por día (menú del día, personal y otros), valorizado al costo de la fecha de cada
+   carga (el mismo "Costo cargado" de esas pantallas). Lo usa el CMV por día (AR_SITE.cmv) para imputar cada carga a SU fecha. */
 function consumoPorDia(){
-  const dias = new Map(), ordF = {}, blo = {};
-  S.persOrd.forEach(o=>ordF[o.id]=o.fecha); S.persBlo.forEach(b=>blo[b.id]=b);
+  const dias = new Map(), ordF = {}, blo = {}, menF = {};
+  S.menuOrd.forEach(o=>menF[o.id]=o.fecha); S.persOrd.forEach(o=>ordF[o.id]=o.fecha); S.persBlo.forEach(b=>blo[b.id]=b);
   const add = (fecha, cat, it)=>{ if(!fecha) return;
-    const D = dias.get(fecha) || { personal:0, duenos:0, invitacion:0, otro:0, sinPrecio:0, lineas:[] }; dias.set(fecha, D);
+    const D = dias.get(fecha) || { menu:0, personal:0, duenos:0, invitacion:0, otro:0, sinPrecio:0, menuSinPrecio:0, lineas:[] }; dias.set(fecha, D);
     const tipo = it.tipo||"i", id = tipo==="s"?it.semi_id:it.insumo_id, u = coItemCostAt(tipo, id, fecha);
-    if(u==null){ D.sinPrecio++; return; }
-    const v = u*it.cantidad; D[cat] += v; D.lineas.push({ k:tipo+":"+id, v }); };
+    if(u==null){ if(cat==="menu") D.menuSinPrecio++; else D.sinPrecio++; return; }
+    const v = u*it.cantidad; D[cat] += v; D.lineas.push({ k:tipo+":"+id, v, cat }); };
+  S.menuIt.forEach(it=>add(menF[it.orden_id], "menu", it));
   S.persIt.forEach(it=>add(ordF[it.orden_id], "personal", it));
   S.persBloIt.forEach(it=>{ const b = blo[it.bloque_id]; if(!b) return; const c = consTipo(b.categoria); add(ordF[b.orden_id], c==="empleado"?"personal":c, it); });
   return dias;
@@ -26724,11 +26725,12 @@ async function lfQuitarProveedorIns(id){
           if(!dias.has(c.fecha)) dias.set(c.fecha, { total:0, rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() });
           const R = dias.get(c.fecha), it = itemDe(id), rb = it ? it.gN : "Sin rubro";
           R.total += v; R.sinRec = (R.sinRec||0) + v; R.rubros.set(rb, (R.rubros.get(rb)||0)+v); });
-        // Consumo interno (personal, dueños, invitaciones, otros) por día de carga (29/12/2026, ver consumoPorDia en Stock).
+        // Consumo cargado a mano (menú del día, personal, dueños, invitaciones, otros) por día de carga (29/12/2026, ver consumoPorDia en Stock).
         // Si lo consumido es mercadería sin receta, su compra ya entró entera como gasto (bloque de arriba): se resta de ahí
         // para no contarla dos veces.
         const cons = E.consumoPorDia ? E.consumoPorDia() : new Map();
         cons.forEach((C, iso)=>C.lineas.forEach(l=>{ if(l.k.slice(0,2)!=="i:") return; const id = l.k.slice(2);
+          if(l.cat==="menu" && !merc.has(id)){ C.menu -= l.v; return; } // el CMV sólo lleva mercadería
           if(!merc.has(id) || enReceta.has(id) || (S.modo||{})[l.k]==="real") return; const mm = (S.modoMeta||{})[l.k]; if(mm && mm.sin_consumo==="stock") return;
           if(!dias.has(iso)) dias.set(iso, { total:0, rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() });
           const R = dias.get(iso), it = itemDe(id), rb = it ? it.gN : "Sin rubro";
@@ -26782,34 +26784,31 @@ async function lfQuitarProveedorIns(id){
   function compDe(D, iso){ return (D.comps||[]).slice().reverse().find(k=>iso>=k.desde && iso<k.hasta) || null; }
   window.arCmvRango = (d,h)=>arCmvRango(d,h);
   function arCmvRango(desde, hasta){
-    const D = arState.cmvData, out = { total:0, real:0, teo:0, sinRec:0, personal:0, duenos:0, invitacion:0, otro:0, otrosCons:0, consDias:[], consSinPrecio:0, compDias:[], ap:{ si:0, compras:0, sf:0, fuga:0 }, diasReal:0, comps:new Set(), rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() };
+    const D = arState.cmvData, out = { total:0, real:0, teo:0, sinRec:0, menu:0, personal:0, duenos:0, invitacion:0, otro:0, otrosCons:0, consDias:[], consSinPrecio:0, compDias:[], ap:{ si:0, compras:0, sf:0, fuga:0 }, diasReal:0, comps:new Set(), rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() };
     if(!D) return out;
     /* 29/12/2026 (Pancho) — consumo interno de cada día, abierto en personal / dueños / invitaciones / otros. Antes sólo
        salía de los cómputos confirmados y repartido en partes iguales entre sus días: diciembre mostraba 2/29 del total.
-       · Día con cómputo confirmado: el total es el del cómputo (es lo que se le restó al CMV), repartido según las cargas de
-         cada fecha. Si no hay cargas para repartir, en partes iguales y como personal.
-       · Día sin cómputo: la carga de ese día al costo de su fecha. */
+       Regla: cada carga (menú del día, personal, otros) cuenta ENTERA en su fecha, sin prorratear, haya o no cómputo.
+       · Día sin cómputo: ventas × receta + el menú del día cargado ese día (su venta en ATC no tiene receta).
+       · Días con cómputo confirmado: lo consumido en total es lo que midió el cómputo. De ahí se sacan las cargas del
+         período, que van a su fecha, y sólo el resto (lo que no tiene fecha propia) se reparte entre sus días. */
     const cargas = D.cons || new Map(), CK = ["personal","duenos","invitacion","otro"], valDia = C=>CK.reduce((a,c)=>a+C[c],0);
-    const pesoComp = new Map();
+    const menuDia = v=>{ if(!v) return; out.menu += v; out.total += v; out.teo += v; out.rubros.set("Menú del día", (out.rubros.get("Menú del día")||0)+v); };
+    const restoComp = new Map(); // cómputo → mercadería vendida sin fecha propia
     for(let iso = desde; iso <= hasta; iso = arAddDays(iso, 1)){
       const k = compDe(D, iso), C = cargas.get(iso);
-      if(C && (C.lineas.length || C.sinPrecio)){ out.consDias.push(iso); out.consSinPrecio += C.sinPrecio; }
-      if(!k){ if(C) CK.forEach(c=>out[c] += C[c]); continue; }
+      if(C){ CK.forEach(c=>out[c] += C[c]); menuDia(C.menu); out.consSinPrecio += C.sinPrecio + C.menuSinPrecio;
+        if(C.sinPrecio || C.lineas.some(l=>l.cat!=="menu")) out.consDias.push(iso); }
+      if(!k) continue;
       out.compDias.push(iso);
-      if(!pesoComp.has(k)){ let W = 0; cargas.forEach((x, f)=>{ if(f>=k.desde && f<k.hasta && compDe(D, f)===k) W += valDia(x); }); pesoComp.set(k, W); }
-      const W = pesoComp.get(k);
-      if(W>0){ if(C) CK.forEach(c=>out[c] += (k.personal||0)*C[c]/W); } else out.personal += (k.personal||0)/k.n;
+      const f = 1/k.n, cmvK = k.real+k.teo+k.sinRec;
+      if(!restoComp.has(k)){ let W = 0; cargas.forEach((x, d)=>{ if(d>=k.desde && d<k.hasta && compDe(D, d)===k) W += valDia(x) + x.menu; }); restoComp.set(k, cmvK + (k.personal||0) - W); }
+      const resto = restoComp.get(k), esc = cmvK ? resto/cmvK : 0;
+      out.total += resto*f; out.real += k.real*esc*f; out.teo += k.teo*esc*f; out.sinRec += k.sinRec*esc*f; out.diasReal++; out.comps.add(k.id);
+      out.ap.si += k.si*f; out.ap.compras += k.compras*f; out.ap.sf += k.sf*f; out.ap.fuga += k.fuga*f;
+      k.rubros.forEach((v,g)=>out.rubros.set(g,(out.rubros.get(g)||0)+v*esc*f));
     }
     out.otrosCons = out.duenos + out.invitacion + out.otro;
-    // días con cómputo confirmado: su CMV repartido por día
-    if(D.comps && D.comps.length){
-      for(let iso = desde; iso <= hasta; iso = arAddDays(iso, 1)){
-        const k = compDe(D, iso); if(!k) continue; const f = 1/k.n;
-        out.real += k.real*f; out.teo += k.teo*f; out.sinRec += k.sinRec*f; out.total += (k.real+k.teo+k.sinRec)*f; out.diasReal++; out.comps.add(k.id);
-        out.ap.si += k.si*f; out.ap.compras += k.compras*f; out.ap.sf += k.sf*f; out.ap.fuga += k.fuga*f;
-        k.rubros.forEach((v,g)=>out.rubros.set(g,(out.rubros.get(g)||0)+v*f));
-      }
-    }
     D.dias.forEach((R, iso)=>{ if(iso<desde || iso>hasta) return;
       if(D.comps && D.comps.length && compDe(D, iso)) return; // ese día ya lo cubre un cómputo confirmado
       out.total += R.total; out.teo += R.total - (R.sinRec||0); out.sinRec += R.sinRec||0;
@@ -29528,11 +29527,12 @@ const AR_REG = "Regularizador de mov. por error";
       /* 29/12/2026 (Pancho): lo consumido se abre en productos de venta / personal / otros gastos, con nombres claros. */
       const ren = (nm, small, v, cls)=>`<div class="erp-kv ${cls}"><span>${nm}${small?`<small>${small}</small>`:""}</span><b>${money(v)}</b></div>`;
       const dm = x=>arDMY(x).slice(0,5), nC = cm.consDias.length, nD = cm.compDias.length;
-      const contado = nD ? `con conteos de stock confirmados del ${dm(cm.compDias[0])} al ${dm(cm.compDias[nD-1])}${cm.compDias[nD-1]<hasta || cm.compDias[0]>desde ? "; el resto, estimado con las recetas de lo vendido" : ""}` : "estimado con las recetas de lo vendido: todavía no hay conteos confirmados en el mes";
+      const contado = nD ? `con conteos de stock confirmados del ${dm(cm.compDias[0])} al ${dm(cm.compDias[nD-1])}${cm.compDias[nD-1]<hasta || cm.compDias[0]>desde ? "; el resto, estimado con las recetas de lo vendido y el menú del día cargado" : ""}` : "estimado con las recetas de lo vendido: todavía no hay conteos confirmados en el mes";
       const hastaCarga = nC ? `${nC} día${nC===1?"":"s"} con cargas en Stock · última: ${dm(cm.consDias[nC-1])}` : "sin cargas en Stock en el mes";
       merc = `<div class="erp-kv"><span>Mercadería pagada en el mes<small>órdenes pagadas, parte mercadería (ya está en Gastos)</small></span><b>${money(pag)}</b></div>
         ${ren("Mercadería consumida en el mes", "", cons, "")}
         ${ren("Productos de venta", contado, cm.total, "n1")}
+        ${cm.menu ? ren("de eso, menú del día", "", cm.menu, "n2") : ""}
         ${ren("Personal", hastaCarga, cm.personal, "n1")}
         ${ren("Otros gastos", cm.otrosCons ? "" : "dueños, invitaciones y otros: sin cargas en el mes", cm.otrosCons, "n1")}
         ${[["Dueños",cm.duenos],["Invitaciones",cm.invitacion],["Otros",cm.otro]].filter(x=>x[1]).map(x=>ren(x[0], "", x[1], "n2")).join("")}
