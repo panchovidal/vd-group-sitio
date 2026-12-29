@@ -2778,8 +2778,6 @@
   .cx-chip.dragging{opacity:.4;}
   .cx-chip.drop-before{box-shadow:-3px 0 0 0 var(--sky);}
   .cx-chip.drop-after{box-shadow:3px 0 0 0 var(--sky);}
-  /* Comparativa de proveedores (módulo nuevo, en diseño) */
-  #moduleComparativa .placeholder-card{margin:60px auto;}
   /* ===== Sueldos · categorías de puestos (16/10/2026): un bloque por categoría con su recuadro ===== */
   #empBracketGutter{display:none}
   .emp-grp{position:relative}
@@ -3567,10 +3565,6 @@
     <div class="module-nav-item" data-module="costeo" onclick="goModule('costeo')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41L13.42 20.58a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><circle cx="7" cy="7" r="1.4" fill="currentColor" stroke="none"/></svg>
       <span class="nav-label">Costeo</span>
-    </div>
-    <div class="module-nav-item" data-module="comparativa" onclick="goModule('comparativa')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="0.6"/><rect x="12" y="8" width="3" height="10" rx="0.6"/><rect x="17" y="5" width="3" height="13" rx="0.6"/></svg>
-      <span class="nav-label">Comparativa de proveedores</span>
     </div>
     <div class="module-nav-item" data-module="stock" onclick="goModule('stock')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2.5h2.2l.9 3"/><line x1="6.6" y1="5.3" x2="6.6" y2="16.5"/><path d="M6.6 16.5h3.5"/><circle cx="6.6" cy="19.6" r="1.7" fill="currentColor" stroke="none"/><rect x="8.6" y="7.3" width="11.4" height="9.2" rx="1.1"/><line x1="8.6" y1="11.9" x2="20" y2="11.9"/></svg>
@@ -4857,15 +4851,6 @@
          análoga a la de Recetas (input de texto libre + datalist en vez de <select> con optgroups) —
          pedido de Pancho, 07/09/2026: con el <select> agrupado no se podía tipear para filtrar. -->
     <datalist id="dlProveedoresPago"></datalist>
-
-    <!-- ===================== MÓDULO: COMPARATIVA DE PROVEEDORES (nuevo, en diseño — 15/10/2026) ===================== -->
-    <section class="module-screen" id="moduleComparativa">
-      <div class="placeholder-card">
-        <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6" rx="0.6"/><rect x="12" y="8" width="3" height="10" rx="0.6"/><rect x="17" y="5" width="3" height="13" rx="0.6"/></svg></div>
-        <h2>Comparativa de proveedores</h2>
-        <p>Próximo módulo a diseñar: va a mostrar el costo por unidad de medida de cada insumo comprado, por proveedor, agrupado por categoría y rubro. Se alimenta de las facturas de los rubros elegidos en Configuración › Compras › “Selección de rubros para carga de facturas”.</p>
-      </div>
-    </section>
 
     <!-- ===================== MÓDULO: STOCK (v2, compartido La Fortaleza / Che Mono — 13/10/2026) ===================== -->
     <section class="module-screen" id="moduleStock">
@@ -7278,7 +7263,7 @@ function applyPerfilSession(perfil){
 }
 // Secciones del módulo La Fortaleza (deben coincidir con SECTIONS_BY_PROYECTO.fortaleza en home.html
 // y con los data-module de la barra lateral). El dueño siempre tiene acceso a todas.
-const FORTALEZA_SECCIONES = ["ventas","cajaMayor","pagos","costeo","comparativa","stock","sueldos","config","carta"];
+const FORTALEZA_SECCIONES = ["ventas","cajaMayor","pagos","costeo","stock","sueldos","config","carta"];
 function tieneSeccionFortaleza(mod){
   if(!currentPerfil) return false;
   if(currentPerfil.rol === "dueño") return true;
