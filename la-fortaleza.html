@@ -2553,6 +2553,7 @@
   .sk-bloq .hd input{flex:1;padding:9px 10px;border-radius:9px;border:1px solid var(--border);font-size:13px;font-family:inherit;outline:none;box-sizing:border-box}
   .sk-bloq .hd input:focus{border-color:var(--sky)}
   .sk-bloq .hd input.bad{border-color:var(--sk-bad);background:var(--sk-bad-bg)}
+  .sk-bloq .tp{margin-bottom:10px} .sk-bloq .tp .sk-tsw{max-width:400px} .sk-bloq .tp .sk-tsw button{font-size:11.5px;padding:6px 4px}
   .sk-mini span.alt{background:var(--sk-soft);color:var(--text-2)}
   /* ===== Configuración › Stock ===== */
   #ctabStock{background:var(--bg)}
@@ -21217,10 +21218,29 @@ const CONSUMO = {
     vacio:"Todavía no se cargó consumo de menú del día", nuevo:"Nuevo consumo de menú del día", bloques:false },
   personal: { ordArr:"persOrd", itArr:"persIt", tabla_ord:"consumo_personal_ordenes", tabla_it:"consumo_personal_items", pane:"skPaneConsumopersonal",
     titulo:"Consumo Personal", tituloCampo:"Detalle (opcional)", tituloPh:"Ej. Almuerzo turno tarde", tituloReq:false,
-    sub:"Cargá los insumos y/o semi-elaborados y cantidades que se consumieron en la comida del personal. Se resta del stock igual que una venta, y su costo se descuenta de Mercadería y se muestra aparte, en Personal/Empleados, al confirmar el cómputo.",
+    sub:"Cargá los insumos y/o semi-elaborados y cantidades que se consumieron en la comida del personal. Se resta del stock igual que una venta, y su costo se ve aparte de los productos de venta en Ventas › Estado de resultados › Información complementaria. Las invitaciones y lo que consumen los dueños van en “Otros consumos”.",
     vacio:"Todavía no se cargó consumo de personal", nuevo:"Nuevo consumo de personal",
     bloques:true, bloArr:"persBlo", bloItArr:"persBloIt", tabla_blo:"consumo_personal_bloques", tabla_bloIt:"consumo_personal_bloque_items" }
 };
+/* 29/12/2026 (Pancho) — cada "Otro consumo" lleva su tipo (columna `categoria` de lf_consumo_personal_bloques):
+   Empleado es comida del personal; Dueños, Invitación y Otro son "Otros gastos" en la información complementaria. */
+const CONS_TIPOS = [["duenos","Dueños"],["invitacion","Invitación"],["empleado","Empleado"],["otro","Otro"]];
+const consTipo = v=>CONS_TIPOS.some(t=>t[0]===v) ? v : "otro";
+const consTipoN = v=>CONS_TIPOS.find(t=>t[0]===consTipo(v))[1];
+/* Consumo cargado en Stock por día, valorizado al costo de la fecha de cada carga (el mismo "Costo cargado" de la
+   pantalla de Consumo Personal). Lo usa el CMV por día (AR_SITE.cmv) para imputar cada carga a SU fecha. */
+function consumoPorDia(){
+  const dias = new Map(), ordF = {}, blo = {};
+  S.persOrd.forEach(o=>ordF[o.id]=o.fecha); S.persBlo.forEach(b=>blo[b.id]=b);
+  const add = (fecha, cat, it)=>{ if(!fecha) return;
+    const D = dias.get(fecha) || { personal:0, duenos:0, invitacion:0, otro:0, sinPrecio:0, lineas:[] }; dias.set(fecha, D);
+    const tipo = it.tipo||"i", id = tipo==="s"?it.semi_id:it.insumo_id, u = coItemCostAt(tipo, id, fecha);
+    if(u==null){ D.sinPrecio++; return; }
+    const v = u*it.cantidad; D[cat] += v; D.lineas.push({ k:tipo+":"+id, v }); };
+  S.persIt.forEach(it=>add(ordF[it.orden_id], "personal", it));
+  S.persBloIt.forEach(it=>{ const b = blo[it.bloque_id]; if(!b) return; const c = consTipo(b.categoria); add(ordF[b.orden_id], c==="empleado"?"personal":c, it); });
+  return dias;
+}
 const CO = { menu:{per:"mes", q:"", open:{}}, personal:{per:"mes", q:"", open:{}} };
 function coRango(kind){
   const st=CO[kind]; const t=hoy(), y=Number(t.slice(0,4)), m=Number(t.slice(5,7));
@@ -21279,7 +21299,7 @@ function consumoRender(kind){
       const tot = sum(todasLineas(o),it=>{ const tipo=it.tipo||"i", id=idDe(it); const u=coItemCostAt(tipo,id,o.fecha); return u==null?0:u*it.cantidad; });
       const tag = it=>{ const tipo=it.tipo||"i", id=idDe(it); return `${esc(coItemNom(tipo,id,it.insumo_nombre))}${tipo==="s"?" (semi)":""} · ${fmtQ(it.cantidad)} ${esc(it.unidad||coItemUn(tipo,id))}`; };
       return sep + `<div class="sk-row" data-id="${o.id}" style="flex-wrap:wrap"><div class="dt"><b>${dd}</b><small>${MES3[Number(mm)-1]}</small></div>
-        <div class="tx"><div class="sk-mini">${o.items.map(it=>`<span>${tag(it)}</span>`).join("")}${(o.bloques||[]).map(b=>`<span class="alt"><b>${esc(b.detalle||"Otro consumo")}:</b> ${b.items.map(tag).join(", ")}</span>`).join("")}</div><span style="margin-top:5px">${o.titulo?`<b>${esc(o.titulo)}</b> · `:""}${esc(o.creado_por_nombre||"—")}${o.nota?` · ${esc(o.nota)}`:""}</span></div>
+        <div class="tx"><div class="sk-mini">${o.items.map(it=>`<span>${tag(it)}</span>`).join("")}${(o.bloques||[]).map(b=>`<span class="alt"><b>${esc(consTipoN(b.categoria))} · ${esc(b.detalle||"Otro consumo")}:</b> ${b.items.map(tag).join(", ")}</span>`).join("")}</div><span style="margin-top:5px">${o.titulo?`<b>${esc(o.titulo)}</b> · `:""}${esc(o.creado_por_nombre||"—")}${o.nota?` · ${esc(o.nota)}`:""}</span></div>
         <div class="mt"><div><small>Costo</small><b>${money(tot)}</b></div></div>
         <div class="ac"><button type="button" class="sk-ibtn" data-h="edit" title="Editar">${ICO.pen}</button><button type="button" class="sk-ibtn del" data-h="del" title="Eliminar">${ICO.del}</button></div></div>`; }).join("") + `</div>`;
   }
@@ -21307,7 +21327,7 @@ function coModal(kind, id){
     return { tipo, item_id:iid, q:fmtInput(it.cantidad), txt:cat?cat.nombre:(it.insumo_nombre||"") }; };
   const lines = o ? S[cfg.itArr].filter(x=>x.orden_id===id).sort((a,b)=>(a.orden_index||0)-(b.orden_index||0)).map(mkLine) : [{ tipo:"i", item_id:null, q:"" }];
   const bloques = (cfg.bloques && o) ? S[cfg.bloArr].filter(x=>x.orden_id===id).sort((a,b)=>(a.orden_index||0)-(b.orden_index||0)).map(bl=>({
-      detalle: bl.detalle||"", lines: S[cfg.bloItArr].filter(x=>x.bloque_id===bl.id).sort((a,c)=>(a.orden_index||0)-(c.orden_index||0)).map(mkLine) })) : [];
+      detalle: bl.detalle||"", categoria: consTipo(bl.categoria), lines: S[cfg.bloItArr].filter(x=>x.bloque_id===bl.id).sort((a,c)=>(a.orden_index||0)-(c.orden_index||0)).map(mkLine) })) : [];
   const st = { fecha:o?o.fecha:hoy(), titulo:o?(o.titulo||""):"", principal:o?(o.principal||""):"", acompanamiento:o?(o.acompanamiento||""):"", nota:o?(o.nota||""):"", lines, bloques };
   const insumos = itemsDe("i").slice().sort(byName), semis = itemsDe("s").slice().sort(byName);
   const optsI = insumos.map(it=>`<option value="${esc(it.nombre)}"></option>`).join("");
@@ -21322,7 +21342,7 @@ function coModal(kind, id){
     : `<div class="sk-f2" style="margin-bottom:14px"><div class="sk-f"><label>Fecha</label><input type="date" id="skCoF" value="${st.fecha}" max="${hoy()}"></div>
        <div class="sk-f"><label>${esc(cfg.tituloCampo)}</label><input type="text" id="skCoT" value="${esc(st.titulo)}" placeholder="${esc(cfg.tituloPh)}" maxlength="120"></div></div>`;
   const bloquesHtml = cfg.bloques ? `
-      <div class="sk-lbl" style="margin-top:20px;margin-bottom:8px">Otros consumos <span style="font-weight:400;color:var(--text-3)">(ej. la comida de un empleado puntual, aparte de la carga principal)</span></div>
+      <div class="sk-lbl" style="margin-top:20px;margin-bottom:8px">Otros consumos <span style="font-weight:400;color:var(--text-3)">(dueños, invitaciones, la comida de un empleado puntual: elegí de quién es cada uno)</span></div>
       <div id="skCoBlo"></div>
       <button type="button" class="sk-btn sm ghost" id="skCoBloAdd">${ICO.plus} Agregar otro consumo</button>` : "";
   const sc = openLayer(mh(o?`Editar ${cfg.titulo.toLowerCase()}`:cfg.nuevo, cfg.sub) +
@@ -21361,6 +21381,7 @@ function coModal(kind, id){
       $("#skCoBlo",sc).innerHTML = st.bloques.map((bl,bix)=>`<div class="sk-bloq" data-bix="${bix}">
         <div class="hd"><input type="text" data-f="detalle" value="${esc(bl.detalle)}" placeholder="Ej. Almuerzo Pancho" maxlength="120">
           <button type="button" class="sk-ibtn del" data-f="xb" title="Quitar este consumo">${ICO.x}</button></div>
+        <div class="tp"><span class="sk-tsw" data-f="cat">${CONS_TIPOS.map(([v,l])=>`<button type="button" data-v="${v}" class="${bl.categoria===v?"on":""}">${l}</button>`).join("")}</span></div>
         <div data-f="lines">${bl.lines.map((l,ix)=>lineHtml(l,ix,"b"+bix)).join("")}</div>
         <button type="button" class="sk-btn sm ghost" data-f="addl">${ICO.plus} Agregar insumo</button>
       </div>`).join("");
@@ -21368,6 +21389,7 @@ function coModal(kind, id){
         const bix=Number(card.dataset.bix);
         $$(`[data-scope="b${bix}"]`,card).forEach(row=>wireLineRow(row,"b"+bix));
         $('[data-f="detalle"]',card).oninput = ev=>{ st.bloques[bix].detalle=ev.target.value; ev.target.classList.remove("bad"); };
+        $$('[data-f="cat"] button',card).forEach(btn=>btn.onclick=()=>{ st.bloques[bix].categoria=btn.dataset.v; $$('[data-f="cat"] button',card).forEach(x=>x.classList.toggle("on", x===btn)); $('[data-f="cat"]',card).classList.remove("bad"); });
         $('[data-f="xb"]',card).onclick = ()=>{ st.bloques.splice(bix,1); draw(); };
         $('[data-f="addl"]',card).onclick = ()=>{ st.bloques[bix].lines.push({tipo:"i",item_id:null,q:""}); draw();
           const ins=$$(`[data-scope="b${bix}"] [data-f="s"]`,sc); if(ins.length) ins[ins.length-1].focus(); };
@@ -21384,12 +21406,13 @@ function coModal(kind, id){
   else $("#skCoT",sc).oninput = e=>{ st.titulo=e.target.value; };
   $("#skCoN",sc).oninput = e=>{ st.nota=e.target.value; };
   $("#skCoAdd",sc).onclick = ()=>{ st.lines.push({tipo:"i",item_id:null,q:""}); draw(); const ins=$$('#skCoL [data-f="s"]',sc); ins[ins.length-1].focus(); };
-  if(cfg.bloques) $("#skCoBloAdd",sc).onclick = ()=>{ st.bloques.push({ detalle:"", lines:[{tipo:"i",item_id:null,q:""}] }); draw();
+  if(cfg.bloques) $("#skCoBloAdd",sc).onclick = ()=>{ st.bloques.push({ detalle:"", categoria:"", lines:[{tipo:"i",item_id:null,q:""}] }); draw();
     const d=$$('#skCoBlo [data-f="detalle"]',sc); if(d.length) d[d.length-1].focus(); };
   $("#skCoSave",sc).onclick = async ev=>{
     const okLines = L=>L.filter(l=>l.item_id || String(l.q).trim());
     const ok = okLines(st.lines);
-    if(!ok.length){ toast("Agregá al menos un insumo o semi-elaborado","warn"); return; }
+    // 29/12/2026: un día puede tener sólo "Otros consumos" (ej. una invitación), sin comida de la cuadrilla
+    if(!ok.length && !(cfg.bloques && st.bloques.some(bl=>okLines(bl.lines).length))){ toast("Agregá al menos un insumo o semi-elaborado","warn"); return; }
     for(const l of ok){ const n=parseNum(l.q); if(!l.item_id){ toast("Hay una línea que no está en la lista","warn"); return; } if(!(n>0)){ toast("Revisá las cantidades (tienen que ser mayores a 0)","warn"); return; } }
     if(!st.fecha || st.fecha>hoy()){ toast("La fecha no puede ser futura","warn"); return; }
     if(cfg.dosCampos){ if(!st.principal.trim()){ toast(`Completá "${cfg.campo1}"`,"warn"); return; } if(!st.acompanamiento.trim()){ toast(`Completá "${cfg.campo2}"`,"warn"); return; } }
@@ -21403,9 +21426,10 @@ function coModal(kind, id){
         const usado = bl.detalle.trim() || bl.lines.some(l=>l.item_id||String(l.q).trim());
         if(!usado) continue;
         if(!bl.detalle.trim()){ toast('Completá el "Detalle" de cada otro consumo (ej. "Almuerzo Pancho")',"warn"); return; }
+        if(!bl.categoria){ toast(`Elegí de quién es "${bl.detalle.trim()}": dueños, invitación, empleado u otro`,"warn"); return; }
         if(!blOk.length){ toast(`Agregá al menos un insumo en "${bl.detalle.trim()}"`,"warn"); return; }
         for(const l of blOk){ const n=parseNum(l.q); if(!l.item_id){ toast(`Hay una línea sin elegir en "${bl.detalle.trim()}"`,"warn"); return; } if(!(n>0)){ toast(`Revisá las cantidades de "${bl.detalle.trim()}"`,"warn"); return; } }
-        bloquesOk.push({ detalle:bl.detalle.trim(), lines:blOk });
+        bloquesOk.push({ detalle:bl.detalle.trim(), categoria:bl.categoria, lines:blOk });
       }
     }
     ev.target.disabled=true; ev.target.textContent="Guardando…";
@@ -21421,19 +21445,19 @@ function coModal(kind, id){
       const lineRow = (l,ix)=>{ const it=S.items[l.tipo+":"+l.item_id]; const base={ cantidad:parseNum(l.q), unidad:it?it.u:null, orden_index:ix, tipo:l.tipo };
         return l.tipo==="s" ? { ...base, semi_id:l.item_id, insumo_id:null, insumo_nombre:it?it.nombre:null } : { ...base, insumo_id:l.item_id, semi_id:null, insumo_nombre:it?it.nombre:null }; };
       const rows = ok.map((l,ix)=>({ orden_id:oid, ...lineRow(l,ix) }));
-      const {error:e3}=await sb.from(T(cfg.tabla_it)).insert(rows); if(e3) throw e3;
+      if(rows.length){ const {error:e3}=await sb.from(T(cfg.tabla_it)).insert(rows); if(e3) throw e3; }
       let nBlo=0;
       if(cfg.bloques && bloquesOk.length){
         for(let bix=0; bix<bloquesOk.length; bix++){
           const bl=bloquesOk[bix];
-          const {data:bd,error:eb}=await sb.from(T(cfg.tabla_blo)).insert({ orden_id:oid, detalle:bl.detalle, orden_index:bix }).select("*").single(); if(eb) throw eb;
+          const {data:bd,error:eb}=await sb.from(T(cfg.tabla_blo)).insert({ orden_id:oid, detalle:bl.detalle, categoria:bl.categoria, orden_index:bix }).select("*").single(); if(eb) throw eb;
           const brows = bl.lines.map((l,ix)=>({ bloque_id:bd.id, ...lineRow(l,ix) }));
           const {error:ebi}=await sb.from(T(cfg.tabla_bloIt)).insert(brows); if(ebi) throw ebi;
           nBlo++;
         }
       }
       log(id?`Editó una carga de ${cfg.titulo.toLowerCase()}`:`Registró una carga de ${cfg.titulo.toLowerCase()}`,
-        `${fD(st.fecha)} · ${rows.map(r=>`${r.insumo_nombre} ${fmtQ(r.cantidad)} ${r.unidad}`).join(", ")}${nBlo?` · +${nBlo} otro${nBlo===1?"":"s"} consumo${nBlo===1?"":"s"}`:""}`);
+        `${fD(st.fecha)}${rows.length?" · ":""}${rows.map(r=>`${r.insumo_nombre} ${fmtQ(r.cantidad)} ${r.unidad}`).join(", ")}${nBlo?` · +${nBlo} otro${nBlo===1?"":"s"} consumo${nBlo===1?"":"s"}`:""}`);
       closeLayer(sc); await loadAll(true); consumoRender(kind); toast("Carga guardada");
     }catch(err){ console.warn(err); toast("No se pudo guardar","warn"); ev.target.disabled=false; ev.target.innerHTML=ICO.ok+" Guardar"; }
   };
@@ -21445,7 +21469,7 @@ function coExcel(kind, L){
     const add=(it, tituloCol)=>{ const tipo=it.tipo||"i", id=tipo==="s"?it.semi_id:it.insumo_id; const u=coItemCostAt(tipo,id,o.fecha); const n=Number(it.cantidad);
       out.push([o.fecha, tituloCol, tipo==="s"?"Semi-elaborado":"Insumo", coItemNom(tipo,id,it.insumo_nombre), n, it.unidad||coItemUn(tipo,id), u==null?null:Math.round(u*100)/100, u==null?null:Math.round(u*n*100)/100, o.creado_por_nombre||"", o.nota||""]); };
     o.items.forEach(it=>add(it, o.titulo||""));
-    (o.bloques||[]).forEach(b=>b.items.forEach(it=>add(it, b.detalle||"")));
+    (o.bloques||[]).forEach(b=>b.items.forEach(it=>add(it, consTipoN(b.categoria)+" · "+(b.detalle||""))));
   });
   vdXls(`${cfg.titulo} ${SK_SITE.club} ${hoy()}.xlsx`, [{h:"Fecha",t:"fecha"},{h:cfg.dosCampos?"Plato / consumo":cfg.tituloCampo},{h:"Tipo"},{h:"Insumo / semi"},{h:"Cantidad",t:"num"},{h:"Unidad"},{h:"Costo unitario",t:"$"},{h:"Costo total",t:"$"},{h:"Usuario"},{h:"Nota",w:30}], out, cfg.titulo);
 }
@@ -21711,8 +21735,8 @@ function resRender(){
       <div class="${t.menuCargas.length?"":"vacio"}"><div class="h"><b>Menú del día</b><span>${t.menuCargas.length} carga${t.menuCargas.length===1?"":"s"} · ${money(t.menu||0)}${sp(t.menuSinPrecio)}</span></div>
         <div class="d">Los insumos cargados en <i>Consumo › Menú del día</i> se descuentan del stock como si fueran ventas y su costo queda en la <b>mercadería vendida (CMV)</b>. Por eso la venta “Menú del día” en ATC no necesita receta: se ignora.</div>
         <div class="l">${cgTxt(t.menuCargas)}</div></div>
-      <div class="${t.persCargas.length?"":"vacio"}"><div class="h"><b>Consumo del personal</b><span>${t.persCargas.length} carga${t.persCargas.length===1?"":"s"} · ${money(t.personal||0)}${sp(t.personalSinPrecio)}</span></div>
-        <div class="d">También se descuenta del stock (explica parte del consumo real), pero su costo <b>sale del CMV</b> y va al Estado de resultados en <b>Personal / Empleados</b>.</div>
+      <div class="${t.persCargas.length?"":"vacio"}"><div class="h"><b>Consumo del personal y otros</b><span>${t.persCargas.length} carga${t.persCargas.length===1?"":"s"} · ${money(t.personal||0)}${sp(t.personalSinPrecio)}</span></div>
+        <div class="d">También se descuenta del stock (explica parte del consumo real), pero su costo <b>no se cuenta como producto vendido</b>: se ve aparte, como Personal u Otros gastos, en Estado de resultados › Información complementaria.</div>
         <div class="l">${cgTxt(t.persCargas)}</div></div>
     </div>`;
   }
@@ -21965,7 +21989,7 @@ async function onEnterStock(){
   const ok = await loadAll(!editando && !!S.base); if(!ok){ const p=$("#skPane"+curTab.charAt(0).toUpperCase()+curTab.slice(1)); if(p) p.innerHTML=`<div class="sk-big" style="margin:40px auto"><b class="t">No se pudieron cargar los datos de Stock</b>Revisá la conexión y volvé a entrar al módulo.</div>`; return; }
   renderTab();
 }
-window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, computar, valuar, explode, resolverVentas, parseVentasAoa, consolidar, parseNum, costoRef } };
+window.SK = { onEnterStock, onEnterCfg:cfgOpen, goTab, _S:S, _engine:{ loadAll, computar, valuar, explode, resolverVentas, parseVentasAoa, consolidar, parseNum, costoRef, consumoPorDia } };
 })();
 </script>
 <script>
@@ -26700,6 +26724,15 @@ async function lfQuitarProveedorIns(id){
           if(!dias.has(c.fecha)) dias.set(c.fecha, { total:0, rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() });
           const R = dias.get(c.fecha), it = itemDe(id), rb = it ? it.gN : "Sin rubro";
           R.total += v; R.sinRec = (R.sinRec||0) + v; R.rubros.set(rb, (R.rubros.get(rb)||0)+v); });
+        // Consumo interno (personal, dueños, invitaciones, otros) por día de carga (29/12/2026, ver consumoPorDia en Stock).
+        // Si lo consumido es mercadería sin receta, su compra ya entró entera como gasto (bloque de arriba): se resta de ahí
+        // para no contarla dos veces.
+        const cons = E.consumoPorDia ? E.consumoPorDia() : new Map();
+        cons.forEach((C, iso)=>C.lineas.forEach(l=>{ if(l.k.slice(0,2)!=="i:") return; const id = l.k.slice(2);
+          if(!merc.has(id) || enReceta.has(id) || (S.modo||{})[l.k]==="real") return; const mm = (S.modoMeta||{})[l.k]; if(mm && mm.sin_consumo==="stock") return;
+          if(!dias.has(iso)) dias.set(iso, { total:0, rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() });
+          const R = dias.get(iso), it = itemDe(id), rb = it ? it.gN : "Sin rubro";
+          R.total -= l.v; R.sinRec = (R.sinRec||0) - l.v; R.rubros.set(rb, (R.rubros.get(rb)||0)-l.v); }));
         // Cómputos de stock CONFIRMADOS (19/11/2026): en sus días [desde, hasta) el CMV sale del cómputo, repartido por día
         // (real en lo contado, teórico en el resto, compras sin receta como gasto); fuera de ellos, teórico.
         const comps = [];
@@ -26721,7 +26754,7 @@ async function lfQuitarProveedorIns(id){
             const n = arDays(String(k.desde).slice(0,10), String(k.hasta).slice(0,10)); if(n<=0) return;
             comps.push({ id:k.id, desde:String(k.desde).slice(0,10), hasta:String(k.hasta).slice(0,10), n, ...A, rubros }); });
         }catch(e){}
-        return { ordMerc, dias, conceptosMerc, conItems:new Set(porOrden.keys()), provVende, comps };
+        return { ordMerc, dias, cons, conceptosMerc, conItems:new Set(porOrden.keys()), provVende, comps };
       }
     };
     const _load = arLoadAll;
@@ -26749,17 +26782,31 @@ async function lfQuitarProveedorIns(id){
   function compDe(D, iso){ return (D.comps||[]).slice().reverse().find(k=>iso>=k.desde && iso<k.hasta) || null; }
   window.arCmvRango = (d,h)=>arCmvRango(d,h);
   function arCmvRango(desde, hasta){
-    const D = arState.cmvData, out = { total:0, real:0, teo:0, sinRec:0, personal:0, ap:{ si:0, compras:0, sf:0, fuga:0 }, diasReal:0, comps:new Set(), rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() };
+    const D = arState.cmvData, out = { total:0, real:0, teo:0, sinRec:0, personal:0, duenos:0, invitacion:0, otro:0, otrosCons:0, consDias:[], consSinPrecio:0, compDias:[], ap:{ si:0, compras:0, sf:0, fuga:0 }, diasReal:0, comps:new Set(), rubros:new Map(), sinCosto:new Map(), sinPrecio:new Map() };
     if(!D) return out;
+    /* 29/12/2026 (Pancho) — consumo interno de cada día, abierto en personal / dueños / invitaciones / otros. Antes sólo
+       salía de los cómputos confirmados y repartido en partes iguales entre sus días: diciembre mostraba 2/29 del total.
+       · Día con cómputo confirmado: el total es el del cómputo (es lo que se le restó al CMV), repartido según las cargas de
+         cada fecha. Si no hay cargas para repartir, en partes iguales y como personal.
+       · Día sin cómputo: la carga de ese día al costo de su fecha. */
+    const cargas = D.cons || new Map(), CK = ["personal","duenos","invitacion","otro"], valDia = C=>CK.reduce((a,c)=>a+C[c],0);
+    const pesoComp = new Map();
+    for(let iso = desde; iso <= hasta; iso = arAddDays(iso, 1)){
+      const k = compDe(D, iso), C = cargas.get(iso);
+      if(C && (C.lineas.length || C.sinPrecio)){ out.consDias.push(iso); out.consSinPrecio += C.sinPrecio; }
+      if(!k){ if(C) CK.forEach(c=>out[c] += C[c]); continue; }
+      out.compDias.push(iso);
+      if(!pesoComp.has(k)){ let W = 0; cargas.forEach((x, f)=>{ if(f>=k.desde && f<k.hasta && compDe(D, f)===k) W += valDia(x); }); pesoComp.set(k, W); }
+      const W = pesoComp.get(k);
+      if(W>0){ if(C) CK.forEach(c=>out[c] += (k.personal||0)*C[c]/W); } else out.personal += (k.personal||0)/k.n;
+    }
+    out.otrosCons = out.duenos + out.invitacion + out.otro;
     // días con cómputo confirmado: su CMV repartido por día
     if(D.comps && D.comps.length){
       for(let iso = desde; iso <= hasta; iso = arAddDays(iso, 1)){
         const k = compDe(D, iso); if(!k) continue; const f = 1/k.n;
         out.real += k.real*f; out.teo += k.teo*f; out.sinRec += k.sinRec*f; out.total += (k.real+k.teo+k.sinRec)*f; out.diasReal++; out.comps.add(k.id);
         out.ap.si += k.si*f; out.ap.compras += k.compras*f; out.ap.sf += k.sf*f; out.ap.fuga += k.fuga*f;
-        /* 25/11/2026 — Consumo Personal: sólo cuenta en días cubiertos por un cómputo CONFIRMADO (como
-           pidió Pancho). Va aparte del total de CMV, a su propia categoría (ver arGastosRango). */
-        out.personal += (k.personal||0)*f;
         k.rubros.forEach((v,g)=>out.rubros.set(g,(out.rubros.get(g)||0)+v*f));
       }
     }
@@ -26821,12 +26868,14 @@ async function lfQuitarProveedorIns(id){
       if(cmv.total){ const C = cat(AR_CMV_CAT); C.cmv = true; C.cmvReal = cmv.real; C.cmvTeo = cmv.teo + cmv.sinRec; C.total += cmv.total; C.fact += cmv.total; cmv.rubros.forEach((v,k)=>{ C.subs.set(k,v); C.subsFact.set(k,v); }); total += cmv.total; fact += cmv.total; }
       /* 25/11/2026 — Consumo Personal (comida del personal, cargada en Stock › Consumo Personal):
          Pancho pidió que no quede mezclado en CMV sino discriminado dentro de Personal/Empleados
-         (mismo Concepto que ya usan Sueldos/Adelantos — ver liqCat). Sólo aparece en los días que
-         cubre un cómputo de stock CONFIRMADO (arCmvRango ya lo filtra así). */
+         (mismo Concepto que ya usan Sueldos/Adelantos — ver liqCat). 29/12/2026: cada carga cuenta en su
+         fecha (ver arCmvRango) y lo de dueños, invitaciones y otros va en su propia categoría. */
       if(cmv.personal){ const C = cat("Personal / Empleados"); C.total += cmv.personal; C.fact += cmv.personal;
         C.subs.set("Consumo interno (Stock)", (C.subs.get("Consumo interno (Stock)")||0)+cmv.personal);
         C.subsFact.set("Consumo interno (Stock)", (C.subsFact.get("Consumo interno (Stock)")||0)+cmv.personal);
         total += cmv.personal; fact += cmv.personal; }
+      if(cmv.otrosCons){ const C = cat("Dueños, invitaciones y otros consumos");
+        [["Dueños",cmv.duenos],["Invitaciones",cmv.invitacion],["Otros",cmv.otro]].forEach(([n,v])=>{ if(!v) return; C.total += v; C.fact += v; C.subs.set(n, v); C.subsFact.set(n, v); total += v; fact += v; }); }
       cmv.mercCompras = mercCompras; cmv.mercSinItems = mercSinItems; cmv.mercEnteras = mercEnteras;
     }
     [...cats.keys()].forEach(k=>{ const C = cats.get(k); if(Math.abs(C.total)<0.005 && !C.cmv) cats.delete(k); });
@@ -29138,6 +29187,7 @@ const AR_REG = "Regularizador de mov. por error";
   .erp-cbox h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:#5B4A1E}
   .erp-kv{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;padding:5px 0;border-bottom:1px dashed #EEE8D8}
   .erp-kv span{color:var(--text-2);min-width:0} .erp-kv span small{display:block;font-size:10.8px;color:var(--text-3)} .erp-kv b{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--navy)}
+  .erp-kv.n1{padding-left:14px} .erp-kv.n2{padding-left:30px} .erp-kv.n1 b,.erp-kv.n2 b{font-weight:600}
   .erp-kv.tot{border-bottom:none;border-top:1px solid #DCD3BA;margin-top:4px;padding-top:7px}
   .erp-ord{font-size:12px;padding:6px 0;border-bottom:1px dashed #EEE8D8} .erp-ord .h{display:flex;justify-content:space-between;gap:10px}
   .erp-ord .h span{font-weight:700;color:var(--navy);min-width:0} .erp-ord .h b{font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -29474,9 +29524,19 @@ const AR_REG = "Regularizador de mov. por error";
       let pag = 0;
       pagadas.forEach(o=>{ const om = typeof arMercOrden==="function" ? arMercOrden(o, CM) : null; const imp = Number(o.monto)||0;
         if(om) pag += imp*om.fm; else if(CM.conceptosMerc && CM.conceptosMerc.has((o.concepto||"").trim())) pag += imp; });
-      const cm = arCmvRango(desde, hasta), cons = cm.total + (cm.personal||0), dif = pag - cons;
+      const cm = arCmvRango(desde, hasta), cons = cm.total + cm.personal + cm.otrosCons, dif = pag - cons;
+      /* 29/12/2026 (Pancho): lo consumido se abre en productos de venta / personal / otros gastos, con nombres claros. */
+      const ren = (nm, small, v, cls)=>`<div class="erp-kv ${cls}"><span>${nm}${small?`<small>${small}</small>`:""}</span><b>${money(v)}</b></div>`;
+      const dm = x=>arDMY(x).slice(0,5), nC = cm.consDias.length, nD = cm.compDias.length;
+      const contado = nD ? `con conteos de stock confirmados del ${dm(cm.compDias[0])} al ${dm(cm.compDias[nD-1])}${cm.compDias[nD-1]<hasta || cm.compDias[0]>desde ? "; el resto, estimado con las recetas de lo vendido" : ""}` : "estimado con las recetas de lo vendido: todavía no hay conteos confirmados en el mes";
+      const hastaCarga = nC ? `${nC} día${nC===1?"":"s"} con cargas en Stock · última: ${dm(cm.consDias[nC-1])}` : "sin cargas en Stock en el mes";
       merc = `<div class="erp-kv"><span>Mercadería pagada en el mes<small>órdenes pagadas, parte mercadería (ya está en Gastos)</small></span><b>${money(pag)}</b></div>
-        <div class="erp-kv"><span>Mercadería consumida en el mes<small>${cm.diasReal?`medido con conteos ${money(cm.real)} · teórico ${money(cm.teo+cm.sinRec)}`:"teórico: ventas × receta"}${cm.personal?` · personal ${money(cm.personal)}`:""}</small></span><b>${money(cons)}</b></div>
+        ${ren("Mercadería consumida en el mes", "", cons, "")}
+        ${ren("Productos de venta", contado, cm.total, "n1")}
+        ${ren("Personal", hastaCarga, cm.personal, "n1")}
+        ${ren("Otros gastos", cm.otrosCons ? "" : "dueños, invitaciones y otros: sin cargas en el mes", cm.otrosCons, "n1")}
+        ${[["Dueños",cm.duenos],["Invitaciones",cm.invitacion],["Otros",cm.otro]].filter(x=>x[1]).map(x=>ren(x[0], "", x[1], "n2")).join("")}
+        ${cm.consSinPrecio ? `<div class="erp-warn">${cm.consSinPrecio} insumo${cm.consSinPrecio===1?"":"s"} de esas cargas no tiene${cm.consSinPrecio===1?"":"n"} precio: el consumo real es mayor.</div>` : ""}
         <div class="erp-kv tot"><span>${dif>=0?"Quedó en stock (pagado y todavía no consumido)":"Salió de stock (consumido, pagado en meses anteriores)"}</span><b>${money(Math.abs(dif))}</b></div>`;
     }
     // 2) gastos extraordinarios (14/12/2026): mantenimiento estructural y equipamiento + otros gastos que se prorratean
